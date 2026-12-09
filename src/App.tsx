@@ -12,7 +12,6 @@ import {
   LayoutGrid,
   MapPin,
   Radio,
-  RefreshCw,
   Settings2,
   ShieldCheck,
   Video,
@@ -23,7 +22,6 @@ import {
   Clock3,
   Search,
   Menu,
-  Maximize2,
   SlidersHorizontal,
   LogOut,
   Lock,
@@ -50,6 +48,8 @@ import {
   YAxis,
 } from 'recharts';
 
+import GatewayPanel from './GatewayPanel';
+
 interface UserProfile {
   name: string;
   role: string;
@@ -58,37 +58,10 @@ interface UserProfile {
   id: string;
 }
 
-const userPresets: Record<string, UserProfile> = {
-  operator: {
-    id: 'DPU-OP-01',
-    name: 'Alvin / Operator DPU',
-    role: 'Operator Command Room',
-    agency: 'Dinas Pekerjaan Umum Kota Semarang',
-    initials: 'AP',
-  },
-  pompa: {
-    id: 'UPTD-RP-04',
-    name: 'Pak Tedi / Petugas Pompa',
-    role: 'Operator Rumah Pompa',
-    agency: 'UPTD Drainase & Rumah Pompa Semarang',
-    initials: 'PT',
-  },
-  pejabat: {
-    id: 'DPU-STR-02',
-    name: 'Pak Taufiq / Pak Fahmi',
-    role: 'Kepala UPTD / Pejabat Struktural',
-    agency: 'Dinas Pekerjaan Umum Kota Semarang',
-    initials: 'TF',
-  },
-};
-
 const baseStations = [
-  { name: 'Sungai Banjir Kanal Barat', area: 'Jembatan Lemah Gempal', height: 2.35, rain: 12, limit: 4.5, status: 'Aman', online: true },
-  { name: 'Sungai Banjir Kanal Timur', area: 'Jembatan Citarum', height: 3.82, rain: 28, limit: 4.5, status: 'Mendekati batas', online: true },
-  { name: 'Sungai Garang', area: 'Jembatan Tinjomoyo', height: 1.85, rain: 8, limit: 4, status: 'Aman', online: true },
-  { name: 'Sungai Kreo', area: 'Jembatan Kalipancur', height: 1.42, rain: 5, limit: 3.5, status: 'Aman', online: true },
-  { name: 'Sungai Tenggang', area: 'Jembatan Kaligawe', height: 2.68, rain: 18, limit: 3.5, status: 'Aman', online: true },
-  { name: 'Sungai Babon', area: 'Jembatan Penggaron', height: 1.76, rain: 0, limit: 4, status: 'Data terputus', online: false },
+  { id: 'ST-BUGANGAN', name: 'Sungai Bugangan', area: 'ST-BUGANGAN', height: 2.35, rain: 12, limit: 4.5, status: 'Aman', online: true },
+  { id: 'ST-TRIMULYO', name: 'Sungai Trimulyo', area: 'ST-TRIMULYO', height: 3.82, rain: 28, limit: 4.5, status: 'Mendekati batas', online: true },
+  { id: 'ST-AHMAD-DAHLAN', name: 'Sungai Ahmad Dahlan', area: 'ST-AHMAD-DAHLAN', height: 1.85, rain: 8, limit: 4, status: 'Aman', online: true },
 ];
 
 const nav = [
@@ -106,8 +79,8 @@ const baseHistoricalLogs = [
     id: 'LOG-8891',
     time: '05 Okt 2026, 10:00 WIB',
     stationIndex: 1,
-    stationName: 'Sungai Banjir Kanal Timur',
-    area: 'Jembatan Citarum',
+    stationName: 'Sungai Trimulyo',
+    area: 'ST-TRIMULYO',
     height: 3.82,
     delta: '+0,12 m',
     deltaType: 'up',
@@ -121,8 +94,8 @@ const baseHistoricalLogs = [
     id: 'LOG-8890',
     time: '05 Okt 2026, 09:00 WIB',
     stationIndex: 1,
-    stationName: 'Sungai Banjir Kanal Timur',
-    area: 'Jembatan Citarum',
+    stationName: 'Sungai Trimulyo',
+    area: 'ST-TRIMULYO',
     height: 3.70,
     delta: '+0,15 m',
     deltaType: 'up',
@@ -136,8 +109,8 @@ const baseHistoricalLogs = [
     id: 'LOG-8889',
     time: '05 Okt 2026, 08:30 WIB',
     stationIndex: 0,
-    stationName: 'Sungai Banjir Kanal Barat',
-    area: 'Jembatan Lemah Gempal',
+    stationName: 'Sungai Bugangan',
+    area: 'ST-BUGANGAN',
     height: 2.35,
     delta: '+0,05 m',
     deltaType: 'up',
@@ -148,26 +121,11 @@ const baseHistoricalLogs = [
     action: 'Normal • Aliran Terkendali',
   },
   {
-    id: 'LOG-8888',
-    time: '05 Okt 2026, 08:00 WIB',
-    stationIndex: 4,
-    stationName: 'Sungai Tenggang',
-    area: 'Jembatan Kaligawe',
-    height: 2.68,
-    delta: '+0,10 m',
-    deltaType: 'up',
-    rainHour: 8.5,
-    rainTotal: 18.0,
-    limit: 3.5,
-    status: 'Aman',
-    action: 'Pompa Drainase Rumah Pompa Standby',
-  },
-  {
     id: 'LOG-8887',
     time: '05 Okt 2026, 07:00 WIB',
     stationIndex: 2,
-    stationName: 'Sungai Garang',
-    area: 'Jembatan Tinjomoyo',
+    stationName: 'Sungai Ahmad Dahlan',
+    area: 'ST-AHMAD-DAHLAN',
     height: 1.85,
     delta: '+0,02 m',
     deltaType: 'up',
@@ -178,41 +136,11 @@ const baseHistoricalLogs = [
     action: 'Normal • Pengukuran Rutin',
   },
   {
-    id: 'LOG-8886',
-    time: '05 Okt 2026, 06:00 WIB',
-    stationIndex: 3,
-    stationName: 'Sungai Kreo',
-    area: 'Jembatan Kalipancur',
-    height: 1.42,
-    delta: '-0,03 m',
-    deltaType: 'down',
-    rainHour: 2.0,
-    rainTotal: 5.0,
-    limit: 3.5,
-    status: 'Aman',
-    action: 'Normal • Muka Air Surut',
-  },
-  {
-    id: 'LOG-8885',
-    time: '05 Okt 2026, 05:00 WIB',
-    stationIndex: 5,
-    stationName: 'Sungai Babon',
-    area: 'Jembatan Penggaron',
-    height: 1.76,
-    delta: '0,00 m',
-    deltaType: 'steady',
-    rainHour: 0.0,
-    rainTotal: 0.0,
-    limit: 4.0,
-    status: 'Data terputus',
-    action: 'Periksa Gateway Lapangan • Sinyal Hilang',
-  },
-  {
     id: 'LOG-8884',
     time: '05 Okt 2026, 04:00 WIB',
     stationIndex: 1,
-    stationName: 'Sungai Banjir Kanal Timur',
-    area: 'Jembatan Citarum',
+    stationName: 'Sungai Trimulyo',
+    area: 'ST-TRIMULYO',
     height: 3.55,
     delta: '+0,20 m',
     deltaType: 'up',
@@ -226,8 +154,8 @@ const baseHistoricalLogs = [
     id: 'LOG-8883',
     time: '05 Okt 2026, 03:00 WIB',
     stationIndex: 0,
-    stationName: 'Sungai Banjir Kanal Barat',
-    area: 'Jembatan Lemah Gempal',
+    stationName: 'Sungai Bugangan',
+    area: 'ST-BUGANGAN',
     height: 2.30,
     delta: '+0,08 m',
     deltaType: 'up',
@@ -238,26 +166,11 @@ const baseHistoricalLogs = [
     action: 'Normal • Pemantauan Radar',
   },
   {
-    id: 'LOG-8882',
-    time: '05 Okt 2026, 02:00 WIB',
-    stationIndex: 4,
-    stationName: 'Sungai Tenggang',
-    area: 'Jembatan Kaligawe',
-    height: 2.58,
-    delta: '+0,05 m',
-    deltaType: 'up',
-    rainHour: 6.0,
-    rainTotal: 15.0,
-    limit: 3.5,
-    status: 'Aman',
-    action: 'Normal • Pintu Air Siaga',
-  },
-  {
     id: 'LOG-8881',
     time: '04 Okt 2026, 23:00 WIB',
     stationIndex: 1,
-    stationName: 'Sungai Banjir Kanal Timur',
-    area: 'Jembatan Citarum',
+    stationName: 'Sungai Trimulyo',
+    area: 'ST-TRIMULYO',
     height: 3.35,
     delta: '+0,10 m',
     deltaType: 'up',
@@ -271,8 +184,8 @@ const baseHistoricalLogs = [
     id: 'LOG-8880',
     time: '04 Okt 2026, 20:00 WIB',
     stationIndex: 2,
-    stationName: 'Sungai Garang',
-    area: 'Jembatan Tinjomoyo',
+    stationName: 'Sungai Ahmad Dahlan',
+    area: 'ST-AHMAD-DAHLAN',
     height: 1.83,
     delta: '-0,05 m',
     deltaType: 'down',
@@ -284,10 +197,25 @@ const baseHistoricalLogs = [
   },
 ];
 
+const cameraUrls: Record<string, string | undefined> = {
+  'ST-BUGANGAN': import.meta.env.VITE_CCTV_PLAYER_URL || `${window.location.protocol}//${window.location.hostname}:8888/dahua/`,
+  'ST-TRIMULYO': import.meta.env.VITE_CCTV_TRIMULYO_URL,
+  'ST-AHMAD-DAHLAN': import.meta.env.VITE_CCTV_AHMAD_DAHLAN_URL,
+};
+
+function StationCamera({ station }: { station: { id: string; name: string } }) {
+  const url = cameraUrls[station.id];
+  return url ? (
+    <iframe className="camera-view" title={`CCTV ${station.name}`} src={url} allow="autoplay; fullscreen" allowFullScreen />
+  ) : (
+    <div className="camera-view camera-idle"><Video size={24} aria-hidden="true" /><span>Kamera belum dikonfigurasi</span></div>
+  );
+}
+
 export default function App() {
   // Authentication State
   const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [currentUser, setCurrentUser] = useState<UserProfile>(userPresets.operator);
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -316,16 +244,77 @@ export default function App() {
     mainShellRef.current?.scrollTo({ top: 0, behavior: 'instant' });
   }, [page]);
 
+  const [dailyRain, setDailyRain] = useState<Record<string, number>>({});
+  const [latestWater, setLatestWater] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const base = (import.meta.env.VITE_EWS_API_URL || '').replace(/\/+$/, '');
+    const mode = import.meta.env.VITE_EWS_MODE || 'SIMULATION';
+    async function refresh() {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
+      try {
+        const response = await fetch(`${base}/api/rainfall/today?mode=${encodeURIComponent(mode)}`, {
+          credentials: 'include', cache: 'no-store',
+          signal,
+        });
+        if (response.status === 401 && !controller.signal.aborted) setIsAuthenticated(false);
+        if (!response.ok) throw new Error();
+        const result = await response.json();
+        if (!controller.signal.aborted && result?.totals && typeof result.totals === 'object') {
+          setDailyRain(result.totals as Record<string, number>);
+        }
+      } catch {
+        if (!controller.signal.aborted) setDailyRain({});
+      }
+
+      const waterResults = await Promise.allSettled(
+        baseStations.map(async (item) => {
+          const response = await fetch(
+            `${base}/api/latest?mode=${encodeURIComponent(mode)}&node_id=${encodeURIComponent(item.id)}`,
+            { credentials: 'include', cache: 'no-store', signal }
+          );
+          if (!response.ok) throw new Error();
+          const row = await response.json();
+          if (typeof row?.water_level !== 'number') throw new Error();
+          return [item.id, row.water_level] as const;
+        })
+      );
+
+      if (!controller.signal.aborted) {
+        setLatestWater((prev) => {
+          const next = { ...prev };
+          for (const res of waterResults) {
+            if (res.status === 'fulfilled') {
+              const [id, level] = res.value;
+              next[id] = level;
+            }
+          }
+          return next;
+        });
+      }
+
+      if (!controller.signal.aborted) {
+        timer = setTimeout(refresh, 5000);
+      }
+    }
+    void refresh();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [isAuthenticated]);
+
   const stations = baseStations.map((item, index) => {
     const boundary = limits[index] ?? item.limit;
+    const height = latestWater[item.id] ?? item.height;
+    const rainToday = dailyRain[item.id];
     const status = !item.online
       ? 'Data terputus'
-      : item.height > boundary
+      : height > boundary
       ? 'Bahaya'
-      : item.height >= boundary * 0.8
+      : height >= boundary * 0.8
       ? 'Mendekati batas'
       : 'Aman';
-    return { ...item, limit: boundary, status };
+    return { ...item, height, rain: rainToday ?? 0, rainToday, limit: boundary, status };
   });
 
   const dangerCount = stations.filter((item) => item.status === 'Bahaya').length;
@@ -352,26 +341,44 @@ export default function App() {
       `${item.name} ${item.area}`.toLowerCase().includes(search.toLowerCase())
   );
 
-  function handleLoginSubmit(e: React.FormEvent) {
+  const [loggingIn, setLoggingIn] = useState(false);
+  const authBase = (import.meta.env.VITE_EWS_API_URL || '').replace(/\/+$/, '');
+
+  async function handleLoginSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoginError('');
     if (!loginUsername.trim() || !loginPassword.trim()) {
       setLoginError('Nama pengguna dan kata sandi wajib diisi.');
       return;
     }
-    // Demo: accept any non-empty credentials
-    const preset = userPresets.operator;
-    const updatedUser: UserProfile = {
-      ...preset,
-      name: loginUsername.trim(),
-    };
-    setCurrentUser(updatedUser);
-    setIsAuthenticated(true);
-    setNotice(`Selamat datang, ${updatedUser.name}.`);
+    if (loggingIn) return;
+    setLoggingIn(true);
+    try {
+      const response = await fetch(`${authBase}/api/auth/login`, {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: loginUsername.trim(), password: loginPassword }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) {
+        setLoginError(response.status === 401 ? 'ID atau kata sandi salah.' : 'Login gagal. Periksa isian atau gateway.');
+        return;
+      }
+      const { user } = await response.json();
+      setCurrentUser(user);
+      setLoginPassword('');
+      setIsAuthenticated(true);
+      setNotice(`Selamat datang, ${user.name}.`);
+    } catch {
+      setLoginError('Gateway tidak dapat dihubungi.');
+    } finally {
+      setLoggingIn(false);
+    }
   }
 
   function handleLogout() {
+    void fetch(`${authBase}/api/auth/logout`, { method: 'POST', credentials: 'include' }).catch(() => {});
     setIsAuthenticated(false);
+    setCurrentUser(null);
     setModal('');
     setMobileMenu(false);
     setNotice('Anda telah berhasil keluar dari sistem.');
@@ -379,8 +386,8 @@ export default function App() {
 
   function exportData() {
     const content =
-      'Lokasi,Tinggi muka air (m),Curah hujan (mm),Status\n' +
-      stations.map((item) => `${item.name},${item.height},${item.rain},${item.status}`).join('\n');
+      'Lokasi,Tinggi muka air (m),Hujan hari ini WIB (mm),Status\n' +
+      stations.map((item) => `${item.name},${item.height},${item.rainToday ?? ''},${item.status}`).join('\n');
     const url = URL.createObjectURL(new Blob([content], { type: 'text/csv' }));
     const anchor = document.createElement('a');
     anchor.href = url;
@@ -446,7 +453,7 @@ export default function App() {
   }
 
   // JIKA BELUM LOGIN
-  if (!isAuthenticated) {
+  if (!isAuthenticated || !currentUser) {
     return (
       <div className="login-page">
         <div className="login-card">
@@ -501,7 +508,7 @@ export default function App() {
 
             {loginError && <p className="login-error">{loginError}</p>}
 
-            <button type="submit" className="login-btn-submit">Masuk</button>
+            <button type="submit" className="login-btn-submit" disabled={loggingIn}>{loggingIn ? 'Memeriksa akun...' : 'Masuk'}</button>
           </form>
 
           <div className="login-footer-meta">
@@ -576,7 +583,7 @@ export default function App() {
             >
               <item.icon size={19} />
               {item.label}
-              {item.label === 'Lokasi pemantauan' && <span className="nav-count">6</span>}
+              {item.label === 'Lokasi pemantauan' && <span className="nav-count">{stations.length}</span>}
             </button>
           ))}
           <button className="nav-item" onClick={() => setModal('Peringatan')}>
@@ -694,17 +701,8 @@ export default function App() {
             )}
           </div>
 
-          <div className="date-row">
-            <span>
-              <i className="live-dot" />
-              Pembaruan terakhir <b>5 Oktober 2026, 10:24:38 WIB</b>
-              <span className="demo-label">Data simulasi</span>
-            </span>
-            <button onClick={() => setNotice('Data simulasi telah diperbarui.')}>
-              <RefreshCw size={13} />
-              Segarkan
-            </button>
-          </div>
+          {page === 'Ringkasan' && <GatewayPanel key={station.id} station={station.id} name={station.name} />}
+          <div className="date-row"><span>Contoh pemantauan sungai · 5 Oktober 2026</span></div>
 
           {page !== 'Riwayat & laporan' && alertStation && (
             <div className={`warning-banner ${dangerCount ? 'danger-banner' : ''}`}>
@@ -740,7 +738,7 @@ export default function App() {
                 {
                   label: 'Lokasi pemantauan',
                   icon: MapPin,
-                  value: '6',
+                  value: String(stations.length),
                   unit: 'lokasi',
                   note: 'Tersebar di Kota Semarang',
                   color: 'neutral',
@@ -764,9 +762,9 @@ export default function App() {
                 {
                   label: 'Perangkat online',
                   icon: Wifi,
-                  value: '23',
-                  unit: '/ 24 perangkat',
-                  note: '1 perangkat tidak terhubung',
+                  value: String(stations.filter(item => item.online).length),
+                  unit: `/ ${stations.length} gateway`,
+                  note: 'Gateway di lokasi pemantauan',
                   color: 'neutral',
                 },
               ].map((item) => (
@@ -782,7 +780,7 @@ export default function App() {
                   <div className="stat-note">
                     {item.color !== 'neutral' && <i />}
                     {item.note}
-                    {item.label === 'Perangkat online' && <span className="uptime">95,8%</span>}
+                    
                   </div>
                 </article>
               ))}
@@ -960,7 +958,7 @@ export default function App() {
                     <span>
                       Curah hujan
                       <b>
-                        {station.rain} <small>mm / hari</small>
+                        {station.rainToday ?? '\u2014'} <small>mm hari ini</small>
                       </b>
                     </span>
                   </div>
@@ -989,28 +987,16 @@ export default function App() {
               <div className="panel-title">
                 <div>
                   <h2>Pemantauan visual sungai</h2>
-                  <p>Jalur CCTV terpisah dari data sensor • PTZ CCTV 4 MP</p>
+                  <p>Tayangan langsung per lokasi pemantauan</p>
                 </div>
-                <span className="badge gray">Pratinjau simulasi</span>
+                <span className="badge gray">{baseStations.length} lokasi</span>
               </div>
               <div className="camera-grid">
-                {stations.map((item, index) => (
-                  <button
-                    key={item.name}
-                    className="camera-tile"
-                    onClick={() => {
-                      setSelected(index);
-                      setModal('CCTV lokasi');
-                    }}
-                  >
-                    <div className="camera-placeholder">
-                      <Video size={32} />
-                      <span>Stream belum terhubung</span>
-                      <Maximize2 size={16} />
-                    </div>
-                    <h3>{item.name}</h3>
-                    <p>{item.area}</p>
-                  </button>
+                {baseStations.map((site, index) => (
+                  <article className="camera-tile" key={site.id}>
+                    <StationCamera station={site} />
+                    <header><span className="camera-number">0{index + 1}</span><div><h3>{site.name}</h3><p>{site.id}</p></div></header>
+                  </article>
                 ))}
               </div>
             </section>
@@ -1035,13 +1021,13 @@ export default function App() {
                   'IoT Gateway',
                   'Jaringan seluler',
                   'Server / endpoint',
-                ].map((item, index) => (
+                ].map(item => (
                   <div key={item}>
                     <Radio size={25} />
                     <h3>{item}</h3>
-                    <p>{index === 0 ? '5 dari 6 online' : '6 dari 6 online'}</p>
-                    <span className={`badge ${index === 0 ? 'amber' : 'green'}`}>
-                      {index === 0 ? '1 offline' : 'Terhubung'}
+                    <p>{item === 'Server / endpoint' ? '1 dari 1 online' : `${stations.length} dari ${stations.length} online`}</p>
+                    <span className="badge green">
+                      Terhubung
                     </span>
                   </div>
                 ))}
@@ -1062,7 +1048,7 @@ export default function App() {
                     value={reportStation}
                     onChange={(e) => setReportStation(e.target.value)}
                   >
-                    <option value="all">Semua Pos Sungai (6 Stasiun)</option>
+                    <option value="all">Semua Pos Sungai ({stations.length} Stasiun)</option>
                     {stations.map((item, idx) => (
                       <option value={idx} key={item.name}>
                         {item.name} ({item.area})
@@ -1119,7 +1105,7 @@ export default function App() {
                   <div className="kpi-footer">
                     <span>
                       {reportStation === 'all'
-                        ? 'Sungai Banjir Kanal Timur'
+                        ? 'Sungai Trimulyo'
                         : activeReportStation.name}
                     </span>
                     <small>Batas: {activeReportLimit.toFixed(2)} m</small>
@@ -1175,7 +1161,7 @@ export default function App() {
                   <div>
                     <h2>Korelasi Fluktuasi Muka Air vs Curah Hujan (Tipping Bucket)</h2>
                     <p>
-                      Dinamika kenaikan tinggi muka air sungai terhadap intensitas hujan per jam ({reportStation === 'all' ? 'Sungai Banjir Kanal Timur' : activeReportStation.name})
+                      Dinamika kenaikan tinggi muka air sungai terhadap intensitas hujan per jam ({reportStation === 'all' ? 'Sungai Trimulyo' : activeReportStation.name})
                     </p>
                   </div>
                   <span className="badge green">
@@ -1366,7 +1352,7 @@ export default function App() {
               <div className="panel-title">
                 <div>
                   <h2>
-                    Lokasi pemantauan <span className="title-count">6</span>
+                    Lokasi pemantauan <span className="title-count">{stations.length}</span>
                   </h2>
                   <p>Status terkini seluruh titik pemantauan sungai</p>
                 </div>
@@ -1406,7 +1392,7 @@ export default function App() {
                     <tr>
                       <th>LOKASI SUNGAI</th>
                       <th>TINGGI MUKA AIR</th>
-                      <th>CURAH HUJAN</th>
+                      <th>HUJAN HARI INI</th>
                       <th>STATUS KONDISI</th>
                       <th>PERANGKAT</th>
                       <th>PEMBARUAN</th>
@@ -1414,7 +1400,7 @@ export default function App() {
                     </tr>
                   </thead>
                   <tbody>
-                    {shown.slice(0, page === 'Ringkasan' ? 4 : 6).map((item) => (
+                    {shown.map((item) => (
                       <tr
                         key={item.name}
                         onClick={() => {
@@ -1437,7 +1423,7 @@ export default function App() {
                           {item.height.toFixed(2).replace('.', ',')} <span>m</span>
                         </td>
                         <td className="table-number" data-label="Curah hujan">
-                          {item.rain} <span>mm</span>
+                          {item.rainToday ?? '\u2014'} <span>mm</span>
                         </td>
                         <td className="location-status-cell" data-label="Kondisi">
                           <span className={`badge ${statusColor(item.status)}`}>
@@ -1468,7 +1454,7 @@ export default function App() {
 
               <div className="table-bottom">
                 <span>
-                  Menampilkan {Math.min(shown.length, page === 'Ringkasan' ? 4 : 6)} dari 6 lokasi
+                  Menampilkan {shown.length} dari {stations.length} lokasi
                 </span>
                 <span>
                   <i className="live-dot" />
@@ -1586,7 +1572,7 @@ export default function App() {
                         <p>
                           Muka air {item.height.toFixed(2)} m{' '}
                           {item.status === 'Bahaya' ? 'melebihi' : 'mendekati'} batas talut{' '}
-                          {item.limit.toFixed(2)} m. Curah hujan {item.rain} mm/hari.
+                          {item.limit.toFixed(2)} m. Hujan hari ini {item.rainToday ?? '\u2014'} mm/hari.
                         </p>
                         <span>Data simulasi</span>
                         <button
@@ -1660,22 +1646,19 @@ export default function App() {
                 <div className="detail-stats">
                   <div>
                     <Droplets />
-                    <b>{station.height} m</b>
+                    <b>{station.height.toFixed(2)} m</b>
                     <span>Tinggi muka air</span>
                   </div>
                   <div>
                     <CloudRain />
-                    <b>{station.rain} mm</b>
-                    <span>Curah hujan</span>
+                    <b>{station.rainToday ?? '\u2014'} mm</b>
+                    <span>Hujan hari ini</span>
                   </div>
                 </div>
                 <p>
                   Batas talut: <b>{threshold} m</b> · Status: <b>{station.status}</b>
                 </p>
-                <div className="camera-placeholder">
-                  <Video size={30} />
-                  <span>Pratinjau CCTV • stream belum terhubung</span>
-                </div>
+                <StationCamera station={station} />
                 <p className="modal-note">
                   Data simulasi. Sensor radar dan tipping bucket dikirim melalui IoT gateway; jalur
                   CCTV terpisah.

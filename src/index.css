@@ -1202,18 +1202,22 @@ footer > span:first-child {
   padding: 24px;
 }
 .camera-tile {
-  text-align: left;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: white;
 }
-.camera-tile h3 {
-  font-size: 15px;
-  font-weight: 700;
-  margin-top: 12px;
+.camera-view { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: #15231f; }
+.camera-idle {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  background: repeating-linear-gradient(135deg, #eff4f1 0 8px, #ebf1ed 8px 9px);
+  color: #4b6559; font-size: 12px;
 }
-.camera-tile p {
-  font-size: 13px;
-  color: var(--muted);
-  margin-top: 5px;
-}
+.camera-tile header { display: flex; gap: 12px; align-items: center; padding: 12px 14px; }
+.camera-number { font: 600 12px 'Roboto Mono', monospace; color: #247252; background: #edf5f0; padding: 6px; border-radius: 4px; }
+.camera-tile h3 { font-size: 15px; font-weight: 700; }
+.camera-tile p { font: 11px 'Roboto Mono', monospace; color: var(--muted); margin-top: 3px; }
 .network-grid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -1799,4 +1803,8 @@ footer > span:first-child {
     box-shadow: none !important;
     break-inside: avoid;
   }
+}
+
+@media (max-width: 640px) {
+  .camera-grid { grid-template-columns: 1fr; gap: 12px; padding: 16px; }
 }
