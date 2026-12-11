@@ -48,7 +48,9 @@ import {
   YAxis,
 } from 'recharts';
 
-import GatewayPanel from './GatewayPanel';
+import { formatWater, isWaterReading } from './waterData';
+import { HEAVY_RAIN, LIGHT_RAIN, rainCondition } from './rainfall';
+import type { WaterReading } from './waterData';
 
 interface UserProfile {
   name: string;
@@ -66,13 +68,11 @@ const baseStations = [
 
 const nav = [
   { label: 'Ringkasan', icon: LayoutGrid },
-  { label: 'Lokasi pemantauan', icon: MapPin },
   { label: 'CCTV sungai', icon: Video },
   { label: 'Riwayat & laporan', icon: Clock3 },
   { label: 'Perangkat & jaringan', icon: Radio },
 ];
 
-const series = [1.65, 1.72, 1.68, 1.78, 1.82, 1.76, 1.93, 2.08, 2.03, 2.17, 2.12, 2.23, 2.29, 2.22, 2.35];
 
 const baseHistoricalLogs = [
   {
@@ -198,9 +198,9 @@ const baseHistoricalLogs = [
 ];
 
 const cameraUrls: Record<string, string | undefined> = {
-  'ST-BUGANGAN': import.meta.env.VITE_CCTV_PLAYER_URL || `${window.location.protocol}//${window.location.hostname}:8888/dahua/`,
+  'ST-BUGANGAN': import.meta.env.VITE_CCTV_PLAYER_URL || '/api/cctv/bugangan/',
   'ST-TRIMULYO': import.meta.env.VITE_CCTV_TRIMULYO_URL,
-  'ST-AHMAD-DAHLAN': import.meta.env.VITE_CCTV_AHMAD_DAHLAN_URL,
+  'ST-AHMAD-DAHLAN': import.meta.env.VITE_CCTV_AHMAD_DAHLAN_URL || '/api/cctv/ahmad-dahlan/',
 };
 
 function StationCamera({ station }: { station: { id: string; name: string } }) {
@@ -209,6 +209,40 @@ function StationCamera({ station }: { station: { id: string; name: string } }) {
     <iframe className="camera-view" title={`CCTV ${station.name}`} src={url} allow="autoplay; fullscreen" allowFullScreen />
   ) : (
     <div className="camera-view camera-idle"><Video size={24} aria-hidden="true" /><span>Kamera belum dikonfigurasi</span></div>
+  );
+}
+
+function RainGauge({ title, amount, max, detect = false }: {
+  title: string;
+  amount: number | undefined;
+  max: number;
+  detect?: boolean;
+}) {
+  const angle = (amount ?? 0) / max * 180;
+  const condition = detect ? rainCondition(amount) : undefined;
+  const segments = detect
+    ? `#16886c 0deg ${LIGHT_RAIN / max * 180}deg, #d89b35 0deg ${HEAVY_RAIN / max * 180}deg, #cf5651 0deg 180deg`
+    : `#16886c 0deg ${angle}deg, #e5eeea 0deg 180deg`;
+
+  return (
+    <div className="rain-gauge">
+      <h3>{title}</h3>
+      <div className="rain-gauge-dial" aria-hidden="true">
+        <div className="rain-gauge-arc" style={{
+          background: `conic-gradient(from 270deg at 50% 100%, ${segments}, transparent 180deg)`,
+        }} />
+        {amount != null && (
+          <span className="rain-gauge-needle" style={{ transform: `rotate(${angle}deg)` }} />
+        )}
+      </div>
+      <div className="rain-gauge-scale" aria-hidden="true">
+        <span>0</span>
+        <span>{max} mm</span>
+      </div>
+      {amount != null && <p className="rain-gauge-value">{amount.toLocaleString('id-ID')} mm</p>}
+      {condition && <span className={`badge ${condition.color}`}>{condition.label}</span>}
+      {!detect && amount == null && <p>Belum ada data</p>}
+    </div>
   );
 }
 
@@ -225,11 +259,17 @@ export default function App() {
   const [page, setPage] = useState('Ringkasan');
   const [mobileMenu, setMobileMenu] = useState(false);
   const [selected, setSelected] = useState(0);
-  const [range, setRange] = useState('24 jam');
+  const [stationRanges, setStationRanges] = useState<Record<string, string>>({});
+  const stationSections = useRef<Record<string, HTMLElement | null>>({});
   const [filter, setFilter] = useState('Semua status');
   const [search, setSearch] = useState('');
   const [modal, setModal] = useState('');
   const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 2000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   const [limit, setLimit] = useState(4.5);
   const [limits, setLimits] = useState<Record<number, number>>({});
 
@@ -238,6 +278,10 @@ export default function App() {
   const [reportPeriod, setReportPeriod] = useState<string>('24 jam');
   const [reportStatusFilter, setReportStatusFilter] = useState<string>('Semua status');
   const [reportSearch, setReportSearch] = useState<string>('');
+  const [reportData, setReportData] = useState<any>(null);
+  const [reportLoading, setReportLoading] = useState(false);
+  const cameraDialog = useRef<HTMLDialogElement>(null);
+  const [cameraExpanded, setCameraExpanded] = useState(false);
   const mainShellRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -245,7 +289,11 @@ export default function App() {
   }, [page]);
 
   const [dailyRain, setDailyRain] = useState<Record<string, number>>({});
-  const [latestWater, setLatestWater] = useState<Record<string, number>>({});
+  const [hourlyRain, setHourlyRain] = useState<Partial<Record<string, number>>>({});
+  const rainAlertActive = useRef(new Set<string>());
+  const [latestWater, setLatestWater] = useState<Record<string, WaterReading>>({});
+  const [waterConnected, setWaterConnected] = useState<Record<string, boolean>>({});
+  const [waterNow, setWaterNow] = useState(() => Date.now());
   useEffect(() => {
     if (!isAuthenticated) return;
     const controller = new AbortController();
@@ -264,31 +312,53 @@ export default function App() {
         const result = await response.json();
         if (!controller.signal.aborted && result?.totals && typeof result.totals === 'object') {
           setDailyRain(result.totals as Record<string, number>);
+          const readings: Partial<Record<string, number>> = {};
+          const newAlerts: string[] = [];
+          for (const { id, name } of baseStations) {
+            const amount = result.last_hour?.[id];
+            if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) continue;
+            readings[id] = amount;
+            if (amount < LIGHT_RAIN) {
+              rainAlertActive.current.delete(id);
+            } else if (!rainAlertActive.current.has(id)) {
+              rainAlertActive.current.add(id);
+              newAlerts.push(`${name}: ${rainCondition(amount).label}`);
+            }
+          }
+          setHourlyRain(readings);
+          if (newAlerts.length) setNotice(newAlerts.join(' · '));
         }
       } catch {
-        if (!controller.signal.aborted) setDailyRain({});
+        if (!controller.signal.aborted) {
+          setDailyRain({});
+          setHourlyRain({});
+        }
       }
 
       const waterResults = await Promise.allSettled(
         baseStations.map(async (item) => {
           const response = await fetch(
             `${base}/api/latest?mode=${encodeURIComponent(mode)}&node_id=${encodeURIComponent(item.id)}`,
-            { credentials: 'include', cache: 'no-store', signal }
+            { credentials: 'include', cache: 'no-store',
+              signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) }
           );
           if (!response.ok) throw new Error();
           const row = await response.json();
-          if (typeof row?.water_level !== 'number') throw new Error();
-          return [item.id, row.water_level] as const;
+          if (!isWaterReading(row)) throw new Error();
+          return [item.id, row] as const;
         })
       );
 
       if (!controller.signal.aborted) {
+        setWaterNow(Date.now());
+        setWaterConnected(Object.fromEntries(waterResults.map((result, index) =>
+          [baseStations[index].id, result.status === 'fulfilled'])));
         setLatestWater((prev) => {
           const next = { ...prev };
           for (const res of waterResults) {
             if (res.status === 'fulfilled') {
               const [id, level] = res.value;
-              next[id] = level;
+              if (!next[id] || level.id >= next[id].id) next[id] = level;
             }
           }
           return next;
@@ -305,20 +375,27 @@ export default function App() {
 
   const stations = baseStations.map((item, index) => {
     const boundary = limits[index] ?? item.limit;
-    const height = latestWater[item.id] ?? item.height;
+    const reading = latestWater[item.id];
+    const height = reading?.water_level ?? Number.NaN;
+    const online = !!waterConnected[item.id] && !!reading && waterNow - Date.parse(reading.timestamp) <= 15000;
     const rainToday = dailyRain[item.id];
-    const status = !item.online
+    const status = !reading
+      ? 'Belum ada data'
+      : !online
       ? 'Data terputus'
       : height > boundary
       ? 'Bahaya'
       : height >= boundary * 0.8
       ? 'Mendekati batas'
       : 'Aman';
-    return { ...item, height, rain: rainToday ?? 0, rainToday, limit: boundary, status };
+    return { ...item, online, height, rain: rainToday ?? 0, rainToday, limit: boundary, status };
   });
 
   const dangerCount = stations.filter((item) => item.status === 'Bahaya').length;
   const warningCount = stations.filter((item) => item.status === 'Mendekati batas').length;
+  const rainAlerts = stations.filter(item => (hourlyRain[item.id] ?? 0) >= LIGHT_RAIN);
+  const rainGaugeMax = Math.ceil(Math.max(20, ...stations.map(item => hourlyRain[item.id] ?? 0)) / 10) * 10;
+  const dailyRainGaugeMax = Math.ceil(Math.max(100, ...stations.map(item => item.rainToday ?? 0)) / 100) * 100;
   const alerts = stations
     .filter((item) => item.status === 'Bahaya' || item.status === 'Mendekati batas')
     .sort((first, second) => Number(second.status === 'Bahaya') - Number(first.status === 'Bahaya'));
@@ -330,10 +407,11 @@ export default function App() {
   const station = stations[selected];
   const threshold = limits[selected] ?? station.limit;
 
-  const data = series.map((value, index) => ({
-    time: `${String(range === '6 jam' ? 4 + index / 3 : index * 1.6).split('.')[0].padStart(2, '0')}:00`,
-    water: +(value + station.height - 2.35).toFixed(2),
-  }));
+  // Keep the overview illustration separate from the database-backed report exports.
+  const overviewSeries = [1.65, 1.72, 1.68, 1.78, 1.82, 1.76, 1.93, 2.08, 2.03, 2.17, 2.12, 2.23, 2.29, 2.22, 2.35];
+  const latestReading = latestWater[station.id];
+  const readingTime = latestReading
+    ? new Date(latestReading.timestamp).toLocaleString('id-ID') : 'Belum ada pembacaan';
 
   const shown = stations.filter(
     (item) =>
@@ -384,68 +462,139 @@ export default function App() {
     setNotice('Anda telah berhasil keluar dari sistem.');
   }
 
-  function exportData() {
-    const content =
-      'Lokasi,Tinggi muka air (m),Hujan hari ini WIB (mm),Status\n' +
-      stations.map((item) => `${item.name},${item.height},${item.rainToday ?? ''},${item.status}`).join('\n');
-    const url = URL.createObjectURL(new Blob([content], { type: 'text/csv' }));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = 'laporan-ews.csv';
-    anchor.click();
-    URL.revokeObjectURL(url);
-    setNotice('Laporan berhasil diunduh.');
+  const reportHoursMap: Record<string, number> = {
+    '6 jam': 6,
+    '24 jam': 24,
+    '3 hari': 72,
+    '7 hari': 168,
+    '30 hari': 720,
+  };
+  const reportHours = reportHoursMap[reportPeriod] ?? 24;
+  const selectedReportNodeId =
+    reportStation === 'all' ? undefined : baseStations[Number(reportStation)]?.id;
+
+  useEffect(() => {
+    if (!isAuthenticated || page !== 'Riwayat & laporan') return;
+    const controller = new AbortController();
+    const base = (import.meta.env.VITE_EWS_API_URL || '').replace(/\/+$/, '');
+    const mode = import.meta.env.VITE_EWS_MODE || 'SIMULATION';
+    const timer = setTimeout(async () => {
+      setReportLoading(true);
+      try {
+        const params = new URLSearchParams({
+          mode,
+          hours: String(reportHours),
+          limit: '150',
+        });
+        if (selectedReportNodeId) params.set('node_id', selectedReportNodeId);
+        if (reportStatusFilter !== 'Semua status') params.set('status', reportStatusFilter);
+        if (reportSearch.trim()) params.set('search', reportSearch.trim());
+
+        const response = await fetch(`${base}/api/reports/summary?${params.toString()}`, {
+          credentials: 'include',
+          cache: 'no-store',
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+        });
+        if (response.status === 401 && !controller.signal.aborted) {
+          setIsAuthenticated(false);
+          return;
+        }
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!controller.signal.aborted) {
+          setReportData(data);
+        }
+      } catch {
+        // Keep last loaded reportData if request fails temporarily
+      } finally {
+        if (!controller.signal.aborted) setReportLoading(false);
+      }
+    }, reportSearch.trim() ? 250 : 0);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [isAuthenticated, page, reportHours, selectedReportNodeId, reportStatusFilter, reportSearch]);
+
+  async function downloadBackendReport(format: 'pdf' | 'csv') {
+    const base = (import.meta.env.VITE_EWS_API_URL || '').replace(/\/+$/, '');
+    const mode = import.meta.env.VITE_EWS_MODE || 'SIMULATION';
+    const params = new URLSearchParams({
+      format,
+      mode,
+      hours: String(reportHours),
+      limit: format === 'csv' ? '2000' : '200',
+    });
+    if (selectedReportNodeId) params.set('node_id', selectedReportNodeId);
+    if (reportStatusFilter !== 'Semua status') params.set('status', reportStatusFilter);
+    if (reportSearch.trim()) params.set('search', reportSearch.trim());
+
+    try {
+      const response = await fetch(`${base}/api/reports/export?${params.toString()}`, {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      if (response.status === 401) {
+        setIsAuthenticated(false);
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const blob = await response.blob();
+      const disposition = response.headers.get('content-disposition') || '';
+      const match = /filename="?([^";]+)"?/.exec(disposition);
+      const fallback = `Laporan-GITA-CANTIK-Semarang-${new Date().toISOString().slice(0, 10)}.${format}`;
+      const filename = match?.[1] || fallback;
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      setNotice(`Laporan ${format.toUpperCase()} dari database berhasil diunduh.`);
+    } catch {
+      setNotice(`Gagal mengunduh laporan ${format.toUpperCase()} dari gateway.`);
+    }
   }
 
-  // Perhitungan Data Riwayat & Laporan
-  const filteredReportLogs = baseHistoricalLogs.filter((item) => {
-    const matchStation = reportStation === 'all' || item.stationIndex === Number(reportStation);
-    const matchStatus = reportStatusFilter === 'Semua status' || item.status === reportStatusFilter;
-    const matchSearch =
-      item.stationName.toLowerCase().includes(reportSearch.toLowerCase()) ||
-      item.area.toLowerCase().includes(reportSearch.toLowerCase()) ||
-      item.action.toLowerCase().includes(reportSearch.toLowerCase()) ||
-      item.id.toLowerCase().includes(reportSearch.toLowerCase()) ||
-      item.time.toLowerCase().includes(reportSearch.toLowerCase());
-    return matchStation && matchStatus && matchSearch;
-  });
+  // Perhitungan Data Riwayat & Laporan dari Database
+  const filteredReportLogs: typeof baseHistoricalLogs = Array.isArray(reportData?.logs)
+    ? reportData.logs.map((row: any) => ({
+        id: row.id,
+        time: row.formatted_time || row.timestamp,
+        stationIndex: Math.max(0, baseStations.findIndex((s) => s.id === row.node_id)),
+        stationName: row.station_name || row.node_id,
+        area: row.node_id,
+        height: Number(row.water_level ?? 0),
+        delta: row.delta || '0,00 m',
+        deltaType: row.delta_type || 'steady',
+        rainHour: Number(row.rainfall ?? 0),
+        rainTotal: Number(row.rain_total ?? 0),
+        limit: Number(row.limit ?? 4.5),
+        status: row.status || 'Aman',
+        action: row.action || '-',
+      }))
+    : [];
 
   const activeReportStation = reportStation === 'all' ? stations[1] : stations[Number(reportStation)];
   const activeReportLimit = limits[reportStation === 'all' ? 1 : Number(reportStation)] ?? activeReportStation.limit;
 
-  const reportChartData = [
-    { time: '00:00', water: +(activeReportStation.height - 0.85).toFixed(2), rain: 1.5, threshold: activeReportLimit },
-    { time: '02:00', water: +(activeReportStation.height - 0.70).toFixed(2), rain: 4.0, threshold: activeReportLimit },
-    { time: '04:00', water: +(activeReportStation.height - 0.27).toFixed(2), rain: 22.5, threshold: activeReportLimit },
-    { time: '06:00', water: +(activeReportStation.height - 0.17).toFixed(2), rain: 16.0, threshold: activeReportLimit },
-    { time: '08:00', water: +(activeReportStation.height - 0.12).toFixed(2), rain: 18.0, threshold: activeReportLimit },
-    { time: '10:00', water: +(activeReportStation.height).toFixed(2), rain: activeReportStation.rain > 10 ? 14.2 : 4.5, threshold: activeReportLimit },
-    { time: '12:00', water: +(activeReportStation.height - 0.08).toFixed(2), rain: 8.0, threshold: activeReportLimit },
-    { time: '14:00', water: +(activeReportStation.height - 0.22).toFixed(2), rain: 3.5, threshold: activeReportLimit },
-    { time: '16:00', water: +(activeReportStation.height - 0.35).toFixed(2), rain: 1.0, threshold: activeReportLimit },
-    { time: '18:00', water: +(activeReportStation.height - 0.45).toFixed(2), rain: 0.5, threshold: activeReportLimit },
-    { time: '20:00', water: +(activeReportStation.height - 0.55).toFixed(2), rain: 0.0, threshold: activeReportLimit },
-    { time: '22:00', water: +(activeReportStation.height - 0.60).toFixed(2), rain: 0.0, threshold: activeReportLimit },
-  ];
+  const reportChartData = Array.isArray(reportData?.hourly_series) && reportData.hourly_series.length > 0
+    ? reportData.hourly_series.map((pt: any) => ({
+        time: pt.label,
+        water: Number(pt.avg_water_level ?? 0),
+        rain: Number(pt.rainfall_mm ?? 0),
+        threshold: activeReportLimit,
+      }))
+    : [{ time: '—', water: 0, rain: 0, threshold: activeReportLimit }];
 
-  const reportMaxWater = Math.max(...reportChartData.map((d) => d.water));
-  const reportMaxRain = Math.max(...reportChartData.map((d) => d.rain));
-  const reportTotalRain = reportChartData.reduce((acc, curr) => acc + curr.rain, 0).toFixed(1);
-  const reportAlertEvents = filteredReportLogs.filter((l) => l.status === 'Bahaya' || l.status === 'Mendekati batas').length;
+  const reportMaxWater = reportData?.kpis ? Number(reportData.kpis.peak_water_level ?? 0) : 0;
+  const reportMaxRain = reportData?.kpis ? Number(reportData.kpis.max_sample_rainfall_mm ?? 0) : 0;
+  const reportTotalRain = (reportData?.kpis ? Number(reportData.kpis.total_rainfall_mm ?? 0) : 0).toFixed(1);
+  const reportAlertEvents = reportData?.kpis ? Number(reportData.kpis.alarm_events ?? 0) : 0;
+  const reportTotalSamples = reportData?.kpis ? Number(reportData.kpis.total_samples ?? 0) : filteredReportLogs.length;
 
   function exportReportCSV() {
-    const header = 'ID Log,Waktu,Lokasi Sungai,Titik Pantau,Tinggi Muka Air (m),Batas Talut (m),Curah Hujan Jam-an (mm/jam),Akumulasi Harian (mm/hari),Status,Tindakan / Catatan\\n';
-    const rows = filteredReportLogs.map((item) =>
-      `"${item.id}","${item.time}","${item.stationName}","${item.area}",${item.height.toFixed(2)},${item.limit.toFixed(2)},${item.rainHour.toFixed(1)},${item.rainTotal.toFixed(1)},"${item.status}","${item.action}"`
-    ).join('\\n');
-    const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `Laporan-EWS-Semarang-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-    setNotice('Laporan riwayat berkala berhasil diunduh (CSV).');
+    void downloadBackendReport('csv');
   }
 
   function printReport() {
@@ -462,9 +611,9 @@ export default function App() {
               <span className="brand-icon">
                 <Waves size={22} />
               </span>
-              <h1>EWS</h1>
+              <h1>GITA CANTIK</h1>
             </div>
-            <p className="login-subtitle">Masuk ke Sistem Pemantauan Dini Sungai</p>
+            <p className="login-subtitle">Digitalisasi Peringatan Dini dan Permukaan Air</p>
           </div>
 
           <form className="login-form" onSubmit={handleLoginSubmit}>
@@ -530,7 +679,7 @@ export default function App() {
     );
   }
 
-  // JIKA SUDAH LOGIN: TAMPILKAN DASHBOARD/Pusat Pemantauan EWS
+  // JIKA SUDAH LOGIN: TAMPILKAN DASHBOARD/Pusat Pemantauan GITA CANTIK
   return (
     <div className="app-shell">
       {mobileMenu && (
@@ -555,7 +704,7 @@ export default function App() {
             <Waves size={24} />
           </span>
           <span>
-            EWS<span className="brand-sub">KOTA SEMARANG</span>
+            GITA CANTIK<span className="brand-sub">KOTA SEMARANG</span>
           </span>
         </a>
 
@@ -583,13 +732,12 @@ export default function App() {
             >
               <item.icon size={19} />
               {item.label}
-              {item.label === 'Lokasi pemantauan' && <span className="nav-count">{stations.length}</span>}
             </button>
           ))}
           <button className="nav-item" onClick={() => setModal('Peringatan')}>
             <Bell size={19} />
             Peringatan
-            <span className="alert-count">{alerts.length}</span>
+            <span className="alert-count">{alerts.length + rainAlerts.length}</span>
           </button>
         </nav>
 
@@ -611,7 +759,7 @@ export default function App() {
               <CircleHelp size={20} />
             </span>
             <b>Butuh bantuan?</b>
-            <p>Panduan pemantauan sistem EWS.</p>
+            <p>Panduan pemantauan GITA CANTIK.</p>
             <button onClick={() => setModal('Panduan pemantauan')}>
               Buka panduan <ArrowUpRight size={15} />
             </button>
@@ -668,7 +816,7 @@ export default function App() {
         <main>
           <div className="page-heading">
             <div>
-              <div className="eyebrow">EARLY WARNING SYSTEM</div>
+              <div className="eyebrow">Digitalisasi Peringatan Dini dan Permukaan Air</div>
               <h1>{page === 'Ringkasan' ? 'Ringkasan pemantauan' : page === 'Riwayat & laporan' ? 'Riwayat & laporan berkala' : page}</h1>
               <p>
                 {page === 'Riwayat & laporan'
@@ -677,13 +825,15 @@ export default function App() {
                   ? 'Pemantauan visual langsung dari seluruh titik CCTV sungai di Kota Semarang.'
                   : page === 'Perangkat & jaringan'
                   ? 'Status konektivitas sensor IoT, gateway telemetri, dan infrastruktur transmisi data.'
-                  : page === 'Lokasi pemantauan'
-                  ? 'Daftar lengkap dan kondisi seluruh pos pemantauan air dan curah hujan.'
                   : 'Pantau kondisi sungai dan kesiapan sistem dalam satu tampilan.'}
               </p>
             </div>
-            {page === 'Riwayat & laporan' ? (
+            {page === 'Riwayat & laporan' && (
               <div className="heading-actions">
+                <button className="button" onClick={() => void downloadBackendReport('pdf')} title="Unduh Laporan PDF Rapi">
+                  <ArrowDownToLine size={16} />
+                  Unduh PDF
+                </button>
                 <button className="button" onClick={exportReportCSV} title="Unduh CSV data historis">
                   <FileSpreadsheet size={16} />
                   Ekspor CSV
@@ -693,16 +843,10 @@ export default function App() {
                   Cetak
                 </button>
               </div>
-            ) : (
-              <button className="button" onClick={exportData}>
-                <ArrowDownToLine size={16} />
-                Unduh laporan
-              </button>
             )}
           </div>
 
-          {page === 'Ringkasan' && <GatewayPanel key={station.id} station={station.id} name={station.name} />}
-          <div className="date-row"><span>Contoh pemantauan sungai · 5 Oktober 2026</span></div>
+          <div className="date-row"><span>{import.meta.env.VITE_EWS_MODE || 'SIMULATION'} · Pembacaan terakhir: {readingTime}</span></div>
 
           {page !== 'Riwayat & laporan' && alertStation && (
             <div className={`warning-banner ${dangerCount ? 'danger-banner' : ''}`}>
@@ -787,19 +931,33 @@ export default function App() {
             </section>
           )}
 
-          {page === 'Ringkasan' && (
-            <section className="monitor-grid">
+          {page === 'Ringkasan' && stations.map((station, stationIndex) => {
+            const range = stationRanges[station.id] ?? '24 jam';
+            const threshold = station.limit;
+            const latestReading = latestWater[station.id];
+            const data = Number.isFinite(station.height) ? overviewSeries.map((value, index) => ({
+              time: range === '7 hari'
+                ? `Hari ${Math.min(7, Math.floor(index / 2) + 1)}`
+                : `${String(Math.floor(range === '6 jam' ? 4 + index / 3 : index * 1.6)).padStart(2, '0')}:00`,
+              water: Math.max(0, +(value + station.height - 2.35).toFixed(2)),
+            })) : [];
+            return (
+            <section
+              className="monitor-grid"
+              key={station.id}
+              id={`monitor-${station.id}`}
+              aria-labelledby={`monitor-title-${station.id}`}
+              ref={(element) => { stationSections.current[station.id] = element; }}
+            >
               <article className="panel chart-panel">
+                <h2 className="monitor-heading" id={`monitor-title-${station.id}`}>{station.name}</h2>
                 <div className="panel-title">
-                  <div>
-                    <h2>Tinggi muka air</h2>
-                    <p>Perubahan muka air terhadap batas talut</p>
-                  </div>
+                  <h3>Tinggi muka air</h3>
                   <div className="segmented">
                     {['6 jam', '24 jam', '7 hari'].map((item) => (
                       <button
                         className={range === item ? 'selected' : ''}
-                        onClick={() => setRange(item)}
+                        onClick={() => setStationRanges(previous => ({ ...previous, [station.id]: item }))}
                         key={item}
                       >
                         {item}
@@ -810,9 +968,16 @@ export default function App() {
 
                 <div className="chart-toolbar">
                   <select
-                    aria-label="Lokasi grafik"
-                    value={selected}
-                    onChange={(event) => setSelected(Number(event.target.value))}
+                    aria-label={`Pindah sungai dari ${station.name}`}
+                    value={stationIndex}
+                    onChange={(event) => {
+                      const index = Number(event.target.value);
+                      setSelected(index);
+                      stationSections.current[stations[index].id]?.scrollIntoView({
+                        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+                        block: 'start',
+                      });
+                    }}
                   >
                     {stations.map((item, index) => (
                       <option value={index} key={item.name}>
@@ -827,11 +992,10 @@ export default function App() {
                 </div>
 
                 <div className="water-value">
-                  {station.height.toFixed(2).replace('.', ',')}
+                  {formatWater(station.height).replace('.', ',')}
                   <span>m</span>
                   <span className="change">
-                    <ArrowUpRight size={14} />
-                    0,12 m <small>dari 1 jam lalu</small>
+                    <small>{latestReading ? station.online ? 'Data terkini' : 'Data terakhir' : 'Menunggu data gateway'}</small>
                   </span>
                 </div>
 
@@ -839,7 +1003,7 @@ export default function App() {
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={data} margin={{ top: 10, right: 12, left: -28, bottom: 0 }}>
                       <defs>
-                        <linearGradient id="waterFill" x1="0" y1="0" x2="0" y2="1">
+                        <linearGradient id={`waterFill-${station.id}`} x1="0" y1="0" x2="0" y2="1">
                           <stop offset="0%" stopColor="#13987a" stopOpacity={0.18} />
                           <stop offset="100%" stopColor="#13987a" stopOpacity={0.015} />
                         </linearGradient>
@@ -854,7 +1018,7 @@ export default function App() {
                         dy={8}
                       />
                       <YAxis
-                        domain={[0, 6]}
+                        domain={[0, (maximum: number) => Math.max(6, threshold + 0.5, maximum + 0.5)]}
                         ticks={[0, 1.5, 3, 4.5, 6]}
                         tickFormatter={(value) => `${value.toFixed(1)}`}
                         tickLine={false}
@@ -878,10 +1042,11 @@ export default function App() {
                       />
                       <Area
                         type="monotone"
+                        isAnimationActive={false}
                         dataKey="water"
                         stroke="#16886c"
                         strokeWidth={2.5}
-                        fill="url(#waterFill)"
+                        fill={`url(#waterFill-${station.id})`}
                       />
                     </AreaChart>
                   </ResponsiveContainer>
@@ -890,7 +1055,7 @@ export default function App() {
                 <div className="chart-footer">
                   <span>
                     <i />
-                    Tinggi muka air
+                    Tinggi muka air (ilustrasi)
                   </span>
                   <span>
                     <i className="dashed" />
@@ -898,6 +1063,7 @@ export default function App() {
                   </span>
                   <button
                     onClick={() => {
+                      setSelected(stationIndex);
                       setLimit(threshold);
                       setModal('Pengaturan ambang batas');
                     }}
@@ -906,81 +1072,37 @@ export default function App() {
                     Atur ambang batas
                   </button>
                 </div>
+
+                <div className="rain-gauges">
+                  <RainGauge title="Total curah hujan hari ini" amount={station.rainToday} max={dailyRainGaugeMax} />
+                  <RainGauge title="Deteksi hujan (1 jam terakhir)" amount={hourlyRain[station.id]} max={rainGaugeMax} detect />
+                </div>
               </article>
 
-              <article className="panel condition-panel">
-                <div className="panel-title">
-                  <div>
-                    <h2>Kondisi lokasi</h2>
-                    <p>Lokasi terpilih saat ini</p>
-                  </div>
-                  <MapPin size={19} />
+              <article className="panel station-detail">
+                <h3>Detail lokasi</h3>
+                <h4>{station.name}</h4>
+                <small>{station.id}</small>
+                <div className="detail-stats">
+                  <div><Droplets /><b>{formatWater(station.height)} m</b><span>Tinggi muka air</span></div>
+                  <div><CloudRain /><b>{station.rainToday?.toLocaleString('id-ID') ?? '?'} mm</b><span>Hujan hari ini</span></div>
                 </div>
-                <h3>{station.name}</h3>
-                <span className="location-sub">{station.area}</span>
-
-                <div className={`condition-status ${statusColor(station.status)}`}>
-                  <ShieldCheck size={21} />
-                  <div>
-                    <b>{station.status}</b>
-                    <span>
-                      {station.online
-                        ? `${Math.abs(threshold - station.height)
-                            .toFixed(2)
-                            .replace('.', ',')} m ${
-                            station.height > threshold
-                              ? 'di atas'
-                              : station.height === threshold
-                              ? 'tepat pada'
-                              : 'di bawah'
-                          } batas talut`
-                        : 'Data terakhir • koneksi terputus'}
-                    </span>
-                  </div>
+                <p>Batas talut <b>{formatWater(threshold)} m</b> ? Status <b>{station.status}</b></p>
+                <div className="station-preview">
+                  {cameraUrls[station.id] ? <button aria-label={`Ketuk untuk lihat video ${station.name}`} onClick={() => {
+                    setSelected(stationIndex);
+                    setCameraExpanded(true);
+                    cameraDialog.current?.showModal();
+                  }}>
+                    {['ST-BUGANGAN', 'ST-AHMAD-DAHLAN'].includes(station.id) &&
+                      <img loading="lazy" alt="" src={`/api/cctv/${station.id.slice(3).toLowerCase()}/preview.jpg`} />}
+                    <span>Ketuk untuk lihat video</span>
+                  </button> : <StationCamera station={station} />}
                 </div>
-
-                <div className="level-diagram">
-                  <div className="level-line">
-                    <span>Batas talut</span>
-                    <b>{threshold.toFixed(2)} m</b>
-                  </div>
-                  <div className="river-water">
-                    <Waves size={25} />
-                    <span>Muka air saat ini</span>
-                    <b>{station.height.toFixed(2)} m</b>
-                  </div>
-                  <span className="river-base">Dasar sungai</span>
-                </div>
-
-                <div className="condition-metrics">
-                  <div>
-                    <CloudRain size={17} />
-                    <span>
-                      Curah hujan
-                      <b>
-                        {station.rainToday ?? '\u2014'} <small>mm hari ini</small>
-                      </b>
-                    </span>
-                  </div>
-                  <div>
-                    <Radio size={17} />
-                    <span>
-                      Gateway
-                      <b className="green-text">
-                        <i />
-                        {station.online ? 'Online' : 'Offline'}
-                      </b>
-                    </span>
-                  </div>
-                </div>
-
-                <button className="location-detail" onClick={() => setModal('Detail lokasi')}>
-                  Lihat detail lokasi
-                  <ArrowRight size={15} />
-                </button>
               </article>
             </section>
-          )}
+            );
+          })}
 
           {page === 'CCTV sungai' && (
             <section className="panel camera-section">
@@ -1104,9 +1226,8 @@ export default function App() {
                   </div>
                   <div className="kpi-footer">
                     <span>
-                      {reportStation === 'all'
-                        ? 'Sungai Trimulyo'
-                        : activeReportStation.name}
+                      {reportData?.kpis?.peak_station_name ||
+                        (reportStation === 'all' ? 'Semua Pos' : activeReportStation.name)}
                     </span>
                     <small>Batas: {activeReportLimit.toFixed(2)} m</small>
                   </div>
@@ -1149,8 +1270,8 @@ export default function App() {
                     {reportAlertEvents} <span>kejadian</span>
                   </div>
                   <div className="kpi-footer">
-                    <span>{reportAlertEvents > 0 ? 'Perlu atensi petugas' : 'Kondisi stabil'}</span>
-                    <small className="uptime">Kesiapan 99,4%</small>
+                    <span>{reportLoading ? 'Memuat dari SQLite...' : 'Data langsung database'}</span>
+                    <small className="uptime">{reportTotalSamples} sampel</small>
                   </div>
                 </div>
               </div>
@@ -1337,10 +1458,10 @@ export default function App() {
 
                 <div className="table-bottom">
                   <span>
-                    Menampilkan <b>{filteredReportLogs.length}</b> dari {baseHistoricalLogs.length} rekaman log historis
+                    Menampilkan <b>{filteredReportLogs.length}</b> dari {reportTotalSamples} rekaman database
                   </span>
                   <span>
-                    <i className="live-dot" /> Integritas data terverifikasi • Dinas Pekerjaan Umum Kota Semarang
+                    <i className="live-dot" /> Data langsung SQLite • Dinas Pekerjaan Umum Kota Semarang
                   </span>
                 </div>
               </article>
@@ -1357,7 +1478,6 @@ export default function App() {
                   <p>Status terkini seluruh titik pemantauan sungai</p>
                 </div>
                 <div className="table-controls">
-                  {page === 'Lokasi pemantauan' && (
                     <label className="search-input">
                       <Search size={15} />
                       <input
@@ -1366,7 +1486,6 @@ export default function App() {
                         onChange={(event) => setSearch(event.target.value)}
                       />
                     </label>
-                  )}
                   <select
                     aria-label="Filter status"
                     value={filter}
@@ -1378,11 +1497,7 @@ export default function App() {
                     <option>Bahaya</option>
                     <option>Data terputus</option>
                   </select>
-                  {page === 'Ringkasan' && (
-                    <button className="text-button" onClick={() => setPage('Lokasi pemantauan')}>
-                      Semua lokasi <ArrowRight size={14} />
-                    </button>
-                  )}
+
                 </div>
               </div>
 
@@ -1420,7 +1535,7 @@ export default function App() {
                           </div>
                         </td>
                         <td className="table-number" data-label="Tinggi muka air">
-                          {item.height.toFixed(2).replace('.', ',')} <span>m</span>
+                          {formatWater(item.height).replace('.', ',')} <span>m</span>
                         </td>
                         <td className="table-number" data-label="Curah hujan">
                           {item.rainToday ?? '\u2014'} <span>mm</span>
@@ -1438,7 +1553,7 @@ export default function App() {
                           </span>
                         </td>
                         <td className="updated" data-label="Pembaruan">
-                          {item.online ? 'Baru saja' : '35 menit lalu'}
+                          {latestWater[item.id] ? new Date(latestWater[item.id].timestamp).toLocaleString('id-ID') : 'Belum ada data'}
                         </td>
                         <td className="location-action-cell">
                           <button aria-label={`Detail ${item.name}`}>
@@ -1467,7 +1582,7 @@ export default function App() {
           <footer>
             <span>
               <ShieldCheck size={13} />
-              Sistem Monitoring EWS · Dinas Pekerjaan Umum Kota Semarang
+              GITA CANTIK · Dinas Pekerjaan Umum Kota Semarang
             </span>
             <span>
               Zona waktu: WIB (UTC+7)<span className="footer-dot">•</span>Versi 1.0
@@ -1476,6 +1591,9 @@ export default function App() {
         </main>
       </div>
 
+      <dialog className="camera-dialog" ref={cameraDialog} onClose={() => setCameraExpanded(false)} aria-label={`CCTV ${station.name}`}>
+        {cameraExpanded && <><header><b>CCTV {station.name}</b><button onClick={() => cameraDialog.current?.close()} aria-label="Tutup CCTV"><X /></button></header><StationCamera station={station} /></>}
+      </dialog>
       <nav className="mobile-bottom-nav" aria-label="Navigasi mobile">
         {nav.slice(0, 3).map((item, index) => (
           <button
@@ -1488,7 +1606,7 @@ export default function App() {
             }}
           >
             <item.icon size={21} />
-            <span>{['Ringkasan', 'Lokasi', 'CCTV'][index]}</span>
+            <span>{['Ringkasan', 'CCTV', 'Riwayat'][index]}</span>
           </button>
         ))}
         <button
@@ -1559,6 +1677,20 @@ export default function App() {
               </>
             ) : modal === 'Peringatan' ? (
               <>
+                {rainAlerts.map(item => {
+                  const rain = hourlyRain[item.id];
+                  const condition = rainCondition(rain);
+                  return (
+                    <div className="alert-detail" key={`rain-${item.id}`}>
+                      <CloudRain aria-hidden="true" />
+                      <div>
+                        <h3>{item.name}</h3>
+                        <span className={`badge ${condition.color}`}>{condition.label}</span>
+                        <p>{rain?.toLocaleString('id-ID')} mm dalam 1 jam terakhir.</p>
+                      </div>
+                    </div>
+                  );
+                })}
                 {alerts.length ? (
                   alerts.map((item) => (
                     <div
@@ -1570,7 +1702,7 @@ export default function App() {
                         <h3>{item.name}</h3>
                         <span className={`badge ${statusColor(item.status)}`}>{item.status}</span>
                         <p>
-                          Muka air {item.height.toFixed(2)} m{' '}
+                          Muka air {formatWater(item.height)} m{' '}
                           {item.status === 'Bahaya' ? 'melebihi' : 'mendekati'} batas talut{' '}
                           {item.limit.toFixed(2)} m. Hujan hari ini {item.rainToday ?? '\u2014'} mm/hari.
                         </p>
@@ -1587,7 +1719,7 @@ export default function App() {
                       </div>
                     </div>
                   ))
-                ) : (
+                ) : !rainAlerts.length && (
                   <p>Tidak ada peringatan aktif.</p>
                 )}
               </>
@@ -1646,7 +1778,7 @@ export default function App() {
                 <div className="detail-stats">
                   <div>
                     <Droplets />
-                    <b>{station.height.toFixed(2)} m</b>
+                    <b>{formatWater(station.height)} m</b>
                     <span>Tinggi muka air</span>
                   </div>
                   <div>
