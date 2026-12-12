@@ -422,6 +422,30 @@ export default function App() {
   const [loggingIn, setLoggingIn] = useState(false);
   const authBase = (import.meta.env.VITE_EWS_API_URL || '').replace(/\/+$/, '');
 
+  const [restoringSession, setRestoringSession] = useState(true);
+  useEffect(() => {
+    let active = true;
+    async function restoreSession() {
+      try {
+        const response = await fetch(authBase + '/api/auth/session', {
+          credentials: 'include', signal: AbortSignal.timeout(10000),
+        });
+        if (!response.ok) return;
+        const { user } = await response.json();
+        if (active && user) {
+          setCurrentUser(user);
+          setIsAuthenticated(true);
+        }
+      } catch {
+        if (active) setLoginError('Gateway tidak dapat dihubungi.');
+      } finally {
+        if (active) setRestoringSession(false);
+      }
+    }
+    void restoreSession();
+    return () => { active = false; };
+  }, [authBase]);
+
   async function handleLoginSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoginError('');
@@ -460,6 +484,33 @@ export default function App() {
     setModal('');
     setMobileMenu(false);
     setNotice('Anda telah berhasil keluar dari sistem.');
+  }
+
+  const [passwordError, setPasswordError] = useState('');
+  const [changingPassword, setChangingPassword] = useState(false);
+  async function changePassword(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    if (fields.get('new') !== fields.get('confirm')) {
+      setPasswordError('Konfirmasi password tidak cocok.');
+      return;
+    }
+    setChangingPassword(true);
+    setPasswordError('');
+    try {
+      const response = await fetch(authBase + '/api/auth/password', {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ current: fields.get('current'), new: fields.get('new') }),
+      });
+      if (!response.ok) {
+        const error = await response.json();
+        setPasswordError(typeof error.detail === 'string' ? error.detail : 'Gagal mengganti password.');
+        return;
+      }
+      handleLogout();
+      setNotice('Password berubah. Silakan login kembali.');
+    } catch { setPasswordError('Server tidak dapat dihubungi.'); }
+    finally { setChangingPassword(false); }
   }
 
   const reportHoursMap: Record<string, number> = {
@@ -602,6 +653,8 @@ export default function App() {
   }
 
   // JIKA BELUM LOGIN
+  if (restoringSession) return <main role="status">Memeriksa sesi...</main>;
+
   if (!isAuthenticated || !currentUser) {
     return (
       <div className="login-page">
@@ -742,6 +795,7 @@ export default function App() {
         </nav>
 
         <span className="nav-caption management">PENGELOLAAN</span>
+        {currentUser.role.toLowerCase() === 'administrator' && <button className="nav-item" onClick={() => setModal('Kelola pengguna')}><ShieldCheck size={19} />Kelola pengguna</button>}
         <button
           className="nav-item"
           onClick={() => {
@@ -813,7 +867,7 @@ export default function App() {
           </div>
         </header>
 
-        <main>
+        <main className={page === 'CCTV sungai' ? 'cctv-page' : undefined}>
           <div className="page-heading">
             <div>
               <div className="eyebrow">Digitalisasi Peringatan Dini dan Permukaan Air</div>
@@ -846,7 +900,14 @@ export default function App() {
             )}
           </div>
 
-          <div className="date-row"><span>{import.meta.env.VITE_EWS_MODE || 'SIMULATION'} · Pembacaan terakhir: {readingTime}</span></div>
+          <div className="date-row">
+            <span>
+              {(import.meta.env.VITE_EWS_MODE || 'SIMULATION') === 'SIMULATION' && (
+                <><b>Mode Demo (data sensor simulasi)</b> · </>
+              )}
+              Pembacaan terakhir: {readingTime}
+            </span>
+          </div>
 
           {page !== 'Riwayat & laporan' && alertStation && (
             <div className={`warning-banner ${dangerCount ? 'danger-banner' : ''}`}>
@@ -1270,7 +1331,7 @@ export default function App() {
                     {reportAlertEvents} <span>kejadian</span>
                   </div>
                   <div className="kpi-footer">
-                    <span>{reportLoading ? 'Memuat dari SQLite...' : 'Data langsung database'}</span>
+                    <span>{reportLoading ? 'Memuat data...' : 'Rekaman sensor'}</span>
                     <small className="uptime">{reportTotalSamples} sampel</small>
                   </div>
                 </div>
@@ -1376,14 +1437,14 @@ export default function App() {
               <article className="panel report-table-panel">
                 <div className="panel-title">
                   <div>
-                    <h2>Buku Catatan Log Historis Sensor & Peringatan</h2>
-                    <p>Rekam jejak pengukuran sensor telemetri per interval waktu</p>
+                    <h2>Riwayat sensor dan peringatan</h2>
                   </div>
                   <div className="table-controls">
                     <label className="search-input">
                       <Search size={15} />
                       <input
-                        placeholder="Cari waktu, stasiun, status..."
+                        aria-label="Cari riwayat"
+                        placeholder="Cari waktu, sungai, atau status"
                         value={reportSearch}
                         onChange={(e) => setReportSearch(e.target.value)}
                       />
@@ -1408,13 +1469,13 @@ export default function App() {
                     <tbody>
                       {filteredReportLogs.map((log) => (
                         <tr key={log.id}>
-                          <td>
+                          <td data-label="ID log">
                             <span className="log-id">{log.id}</span>
                           </td>
-                          <td className="log-time">
+                          <td className="log-time" data-label="Waktu">
                             <b>{log.time}</b>
                           </td>
-                          <td>
+                          <td className="report-station-cell">
                             <div className="table-location">
                               <span className="river-icon">
                                 <Waves size={16} />
@@ -1425,26 +1486,26 @@ export default function App() {
                               </div>
                             </div>
                           </td>
-                          <td className="table-number">
+                          <td className="table-number" data-label="Tinggi muka air">
                             <b>{log.height.toFixed(2).replace('.', ',')}</b> <span>m</span>
                             <span className={`delta-indicator ${log.deltaType}`}>
                               {log.delta}
                             </span>
                           </td>
-                          <td className="table-number text-muted">
+                          <td className="table-number text-muted" data-label="Batas talut">
                             {log.limit.toFixed(2).replace('.', ',')} <span>m</span>
                           </td>
-                          <td className="table-number">
+                          <td className="table-number" data-label="Curah hujan">
                             <b>{log.rainHour.toFixed(1).replace('.', ',')}</b> <span>mm/jam</span>
                             <small className="rain-total">({log.rainTotal} mm/hari)</small>
                           </td>
-                          <td>
+                          <td data-label="Kondisi">
                             <span className={`badge ${statusColor(log.status)}`}>
                               <i />
                               {log.status}
                             </span>
                           </td>
-                          <td>
+                          <td className="report-action-cell" data-label="Tindakan">
                             <span className="log-action">{log.action}</span>
                           </td>
                         </tr>
@@ -1459,9 +1520,6 @@ export default function App() {
                 <div className="table-bottom">
                   <span>
                     Menampilkan <b>{filteredReportLogs.length}</b> dari {reportTotalSamples} rekaman database
-                  </span>
-                  <span>
-                    <i className="live-dot" /> Data langsung SQLite • Dinas Pekerjaan Umum Kota Semarang
                   </span>
                 </div>
               </article>
@@ -1645,7 +1703,7 @@ export default function App() {
               </button>
             </div>
 
-            {modal === 'Pengaturan ambang batas' ? (
+            {modal === 'Kelola pengguna' && currentUser.role.toLowerCase() === 'administrator' ? <AdminUsers base={authBase} /> : modal === 'Pengaturan ambang batas' ? (
               <>
                 <p>
                   Sesuaikan batas talut untuk {station.name}. Pengaturan ini hanya disimpan dalam sesi
@@ -1745,6 +1803,10 @@ export default function App() {
               </>
             ) : modal === 'Akun operator' ? (
               <>
+                <button className="button" onClick={() => {
+                  setPasswordError('');
+                  setModal('Ganti password');
+                }}>Ganti password</button>
                 <p>
                   <b>Nama Pengguna:</b> {currentUser.name}
                 </p>
@@ -1771,6 +1833,14 @@ export default function App() {
                   </button>
                 </div>
               </>
+            ) : modal === 'Ganti password' ? (
+              <form className="admin-user-form" onSubmit={changePassword}>
+                <label>Password saat ini<input type="password" name="current" autoComplete="current-password" required /></label>
+                <label>Password baru (12–256 karakter)<input type="password" name="new" autoComplete="new-password" minLength={12} maxLength={256} required /></label>
+                <label>Ulangi password baru<input type="password" name="confirm" autoComplete="new-password" required /></label>
+                {passwordError && <p role="alert">{passwordError}</p>}
+                <button className="button" disabled={changingPassword}>Simpan password</button>
+              </form>
             ) : (
               <>
                 <h3>{station.name}</h3>
@@ -1803,3 +1873,4 @@ export default function App() {
     </div>
   );
 }
+import AdminUsers from './AdminUsers';

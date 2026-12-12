@@ -1978,3 +1978,80 @@ footer > span:first-child {
   .report-filter-bar .segmented button { min-height: 44px; padding-inline: 2px; }
   .report-chart-panel .panel-title { flex-wrap: wrap; gap: 8px; }
 }
+
+.admin-user-form { display: grid; gap: 12px; margin-top: 18px; }
+.admin-user-form label { display: grid; gap: 4px; }
+.admin-user-form input:not([type=checkbox]) { padding: 9px; border: 1px solid var(--border); border-radius: 6px; }
+.admin-user-form label:has(input[type=checkbox]) { display: flex; align-items: center; gap: 8px; }
+.registered-users { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 8px; }
+.registered-users li { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+
+@media screen and (max-width: 760px) {
+  .topbar > div:first-child { min-width: 0; }
+  .topbar > div:first-child > svg, .topbar .system-live, .topbar .top-divider { display: none; }
+  .topbar b { overflow-wrap: anywhere; }
+  .stat-note { white-space: normal; align-items: baseline; }
+  .stat-note i, footer svg { flex-shrink: 0; }
+  .cctv-page .stats-grid, .cctv-page .date-row, .cctv-page .warning-banner { display: none; }
+  .camera-grid { grid-template-columns: minmax(0, 1fr); }
+  .camera-section .panel-title { flex-wrap: wrap; gap: 8px; }
+  .locations-panel .panel-title, .report-table-panel .panel-title {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding: 16px;
+  }
+  .table-controls { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .table-controls .search-input, .table-controls select { width: 100%; min-height: 44px; }
+  .table-controls input { min-width: 0; width: 100%; }
+  .locations-panel table, .report-table-panel table { display: block; white-space: normal; }
+  .locations-panel thead, .report-table-panel thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .locations-panel tbody, .report-table-panel tbody { display: block; }
+  .locations-panel tbody tr, .report-table-panel tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 16px;
+    border-top: 1px solid var(--border);
+  }
+  .locations-panel td, .report-table-panel td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .locations-panel td:first-child, .report-table-panel td:first-child { padding: 0; }
+  .locations-panel td:first-child, .report-station-cell, .report-action-cell { grid-column: 1 / -1; }
+  .report-station-cell { grid-row: 1; }
+  .locations-panel td[data-label]::before, .report-table-panel td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 4px;
+    color: var(--muted);
+    font: 600 12px 'DM Sans', sans-serif;
+  }
+  .table-location .river-icon { flex-shrink: 0; }
+  .locations-panel .location-action-cell { justify-self: end; align-self: end; }
+  .location-action-cell button { min-width: 44px; min-height: 44px; }
+  .table-bottom { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .main-shell footer {
+    display: grid;
+    justify-content: stretch;
+    gap: 6px;
+    margin-top: 16px;
+    padding: 16px 0 8px;
+    border-top: 1px solid var(--border);
+    text-align: center;
+    line-height: 1.45;
+  }
+  .main-shell footer > span:first-child { display: block; }
+  .main-shell footer svg { display: inline-block; margin-inline-end: 4px; vertical-align: -2px; }
+  .main-shell footer .footer-dot { padding-inline: 6px; }
+}
