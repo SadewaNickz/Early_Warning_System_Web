@@ -49,7 +49,7 @@ import {
 } from 'recharts';
 
 import { formatWater, isWaterReading } from './waterData';
-import { HEAVY_RAIN, LIGHT_RAIN, rainCondition } from './rainfall';
+import { type AlertLimits, defaultLimits, rainCondition } from './rainfall';
 import type { WaterReading } from './waterData';
 
 interface UserProfile {
@@ -212,16 +212,16 @@ function StationCamera({ station }: { station: { id: string; name: string } }) {
   );
 }
 
-function RainGauge({ title, amount, max, detect = false }: {
+function RainGauge({ title, amount, max, detect = false, rule = defaultLimits(4.5) }: {
   title: string;
   amount: number | undefined;
   max: number;
-  detect?: boolean;
+  detect?: boolean; rule?: AlertLimits;
 }) {
   const angle = (amount ?? 0) / max * 180;
-  const condition = detect ? rainCondition(amount) : undefined;
+  const condition = detect ? rainCondition(amount, rule) : undefined;
   const segments = detect
-    ? `#16886c 0deg ${LIGHT_RAIN / max * 180}deg, #d89b35 0deg ${HEAVY_RAIN / max * 180}deg, #cf5651 0deg 180deg`
+    ? `#16886c 0deg ${rule.light / max * 180}deg, #d89b35 0deg ${rule.heavy / max * 180}deg, #cf5651 0deg 180deg`
     : `#16886c 0deg ${angle}deg, #e5eeea 0deg 180deg`;
 
   return (
@@ -270,8 +270,10 @@ export default function App() {
     const timer = window.setTimeout(() => setNotice(''), 2000);
     return () => window.clearTimeout(timer);
   }, [notice]);
-  const [limit, setLimit] = useState(4.5);
-  const [limits, setLimits] = useState<Record<number, number>>({});
+  const [rules, setRules] = useState<Record<string, AlertLimits>>({});
+  const [draft, setDraft] = useState(defaultLimits(4.5));
+  const [saveError, setSaveError] = useState('');
+
 
   // Riwayat & Laporan State
   const [reportStation, setReportStation] = useState<string>('all');
@@ -290,7 +292,8 @@ export default function App() {
 
   const [dailyRain, setDailyRain] = useState<Record<string, number>>({});
   const [hourlyRain, setHourlyRain] = useState<Partial<Record<string, number>>>({});
-  const rainAlertActive = useRef(new Set<string>());
+  const waterAlertActive = useRef(new Map<string,string>());
+  const rainAlertActive = useRef(new Map<string,string>());
   const [latestWater, setLatestWater] = useState<Record<string, WaterReading>>({});
   const [waterConnected, setWaterConnected] = useState<Record<string, boolean>>({});
   const [waterNow, setWaterNow] = useState(() => Date.now());
@@ -302,7 +305,14 @@ export default function App() {
     const mode = import.meta.env.VITE_EWS_MODE || 'SIMULATION';
     async function refresh() {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
+      const newAlerts: string[] = [];
+      let latestRules: Record<string, AlertLimits> = {};
       try {
+        const settings = await fetch(base + '/api/alert-limits', { credentials: 'include', signal });
+        if (!settings.ok) throw new Error();
+        latestRules = await settings.json();
+        if (controller.signal.aborted) return;
+        setRules(latestRules);
         const response = await fetch(`${base}/api/rainfall/today?mode=${encodeURIComponent(mode)}`, {
           credentials: 'include', cache: 'no-store',
           signal,
@@ -313,20 +323,20 @@ export default function App() {
         if (!controller.signal.aborted && result?.totals && typeof result.totals === 'object') {
           setDailyRain(result.totals as Record<string, number>);
           const readings: Partial<Record<string, number>> = {};
-          const newAlerts: string[] = [];
+
           for (const { id, name } of baseStations) {
             const amount = result.last_hour?.[id];
             if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) continue;
             readings[id] = amount;
-            if (amount < LIGHT_RAIN) {
+            const label = rainCondition(amount, latestRules[id]).label;
+            if (amount < (latestRules[id] ?? defaultLimits(4.5)).light) {
               rainAlertActive.current.delete(id);
-            } else if (!rainAlertActive.current.has(id)) {
-              rainAlertActive.current.add(id);
-              newAlerts.push(`${name}: ${rainCondition(amount).label}`);
+            } else if (rainAlertActive.current.get(id) !== label) {
+              rainAlertActive.current.set(id, label);
+              newAlerts.push(`${name}: ${label}`);
             }
           }
           setHourlyRain(readings);
-          if (newAlerts.length) setNotice(newAlerts.join(' · '));
         }
       } catch {
         if (!controller.signal.aborted) {
@@ -350,6 +360,16 @@ export default function App() {
       );
 
       if (!controller.signal.aborted) {
+        for (const [i, result] of waterResults.entries()) {
+          if (result.status !== 'fulfilled') continue;
+          const [id, row] = result.value;
+          const rule = latestRules[id];
+          if (!rule || Date.now() - Date.parse(row.timestamp) > 15000) continue;
+          const label = row.water_level >= rule.danger ? 'Bahaya' : row.water_level >= rule.warning ? 'Air mendekati talut' : '';
+          if (label && waterAlertActive.current.get(id) !== label) newAlerts.push(baseStations[i].name + ': ' + label);
+          waterAlertActive.current.set(id, label);
+        }
+        if (newAlerts.length) setNotice(newAlerts.join(' ? '));
         setWaterNow(Date.now());
         setWaterConnected(Object.fromEntries(waterResults.map((result, index) =>
           [baseStations[index].id, result.status === 'fulfilled'])));
@@ -373,8 +393,9 @@ export default function App() {
     return () => { controller.abort(); clearTimeout(timer); };
   }, [isAuthenticated]);
 
-  const stations = baseStations.map((item, index) => {
-    const boundary = limits[index] ?? item.limit;
+  const stations = baseStations.map((item) => {
+    const rule = rules[item.id] ?? defaultLimits(item.limit);
+    const boundary = rule.talut;
     const reading = latestWater[item.id];
     const height = reading?.water_level ?? Number.NaN;
     const online = !!waterConnected[item.id] && !!reading && waterNow - Date.parse(reading.timestamp) <= 15000;
@@ -383,9 +404,9 @@ export default function App() {
       ? 'Belum ada data'
       : !online
       ? 'Data terputus'
-      : height > boundary
+      : height >= rule.danger
       ? 'Bahaya'
-      : height >= boundary * 0.8
+      : height >= rule.warning
       ? 'Mendekati batas'
       : 'Aman';
     return { ...item, online, height, rain: rainToday ?? 0, rainToday, limit: boundary, status };
@@ -393,7 +414,7 @@ export default function App() {
 
   const dangerCount = stations.filter((item) => item.status === 'Bahaya').length;
   const warningCount = stations.filter((item) => item.status === 'Mendekati batas').length;
-  const rainAlerts = stations.filter(item => (hourlyRain[item.id] ?? 0) >= LIGHT_RAIN);
+  const rainAlerts = stations.filter(item => (hourlyRain[item.id] ?? 0) >= (rules[item.id] ?? defaultLimits(item.limit)).light);
   const rainGaugeMax = Math.ceil(Math.max(20, ...stations.map(item => hourlyRain[item.id] ?? 0)) / 10) * 10;
   const dailyRainGaugeMax = Math.ceil(Math.max(100, ...stations.map(item => item.rainToday ?? 0)) / 100) * 100;
   const alerts = stations
@@ -405,7 +426,7 @@ export default function App() {
     status === 'Bahaya' ? 'danger' : status === 'Mendekati batas' ? 'amber' : status === 'Aman' ? 'green' : 'gray';
 
   const station = stations[selected];
-  const threshold = limits[selected] ?? station.limit;
+  const threshold = station.limit;
 
   // Keep the overview illustration separate from the database-backed report exports.
   const overviewSeries = [1.65, 1.72, 1.68, 1.78, 1.82, 1.76, 1.93, 2.08, 2.03, 2.17, 2.12, 2.23, 2.29, 2.22, 2.35];
@@ -627,7 +648,7 @@ export default function App() {
     : [];
 
   const activeReportStation = reportStation === 'all' ? stations[1] : stations[Number(reportStation)];
-  const activeReportLimit = limits[reportStation === 'all' ? 1 : Number(reportStation)] ?? activeReportStation.limit;
+  const activeReportLimit = rules[activeReportStation.id]?.talut ?? activeReportStation.limit;
 
   const reportChartData = Array.isArray(reportData?.hourly_series) && reportData.hourly_series.length > 0
     ? reportData.hourly_series.map((pt: any) => ({
@@ -799,7 +820,8 @@ export default function App() {
         <button
           className="nav-item"
           onClick={() => {
-            setLimit(threshold);
+            setDraft(rules[station.id] ?? defaultLimits(threshold));
+            setSaveError('');
             setModal('Pengaturan ambang batas');
           }}
         >
@@ -1125,7 +1147,8 @@ export default function App() {
                   <button
                     onClick={() => {
                       setSelected(stationIndex);
-                      setLimit(threshold);
+                      setDraft(rules[station.id] ?? defaultLimits(threshold));
+            setSaveError('');
                       setModal('Pengaturan ambang batas');
                     }}
                   >
@@ -1136,7 +1159,7 @@ export default function App() {
 
                 <div className="rain-gauges">
                   <RainGauge title="Total curah hujan hari ini" amount={station.rainToday} max={dailyRainGaugeMax} />
-                  <RainGauge title="Deteksi hujan (1 jam terakhir)" amount={hourlyRain[station.id]} max={rainGaugeMax} detect />
+                  <RainGauge title="Deteksi hujan (1 jam terakhir)" amount={hourlyRain[station.id]} max={Math.max(rainGaugeMax, rules[station.id]?.heavy ?? 10)} rule={rules[station.id]} detect />
                 </div>
               </article>
 
@@ -1690,54 +1713,43 @@ export default function App() {
       {modal && (
         <div className="modal-backdrop" onClick={() => setModal('')}>
           <section
-            className="modal"
+            className={modal === 'Akun operator' ? 'modal account-modal' : 'modal'}
             role="dialog"
             aria-modal="true"
-            aria-label={modal}
+            aria-label={modal === 'Akun operator' ? 'Akun saya' : modal}
             onClick={(event) => event.stopPropagation()}
           >
             <div className="modal-header">
-              <h2>{modal}</h2>
-              <button aria-label="Tutup" onClick={() => setModal('')}>
+              <h2>{modal === 'Akun operator' ? 'Akun saya' : modal}</h2>
+              <button className={modal === 'Akun operator' ? 'account-close' : undefined} aria-label="Tutup" onClick={() => setModal('')}>
                 <X size={20} />
               </button>
             </div>
 
             {modal === 'Kelola pengguna' && currentUser.role.toLowerCase() === 'administrator' ? <AdminUsers base={authBase} /> : modal === 'Pengaturan ambang batas' ? (
               <>
-                <p>
-                  Sesuaikan batas talut untuk {station.name}. Pengaturan ini hanya disimpan dalam sesi
-                  desain.
-                </p>
-                <label className="form-label">
-                  Batas talut (meter)
-                  <input
-                    type="number"
-                    min={0.1}
-                    max={15}
-                    step={0.1}
-                    value={limit}
-                    onChange={(event) => setLimit(Number(event.target.value))}
-                  />
-                </label>
-                <button
-                  className="button primary"
-                  onClick={() => {
-                    if (limit > 0 && limit <= 15) {
-                      setLimits({ ...limits, [selected]: limit });
-                      setModal('');
-                      setNotice('Ambang batas lokasi berhasil disimpan.');
-                    }
-                  }}
-                >
-                  Simpan ambang batas
-                </button>
+                <p>{station.name} ? Curah hujan dihitung selama satu jam terakhir.</p>
+                {Object.entries({talut:'Batas talut (m)', warning:'Mendekati talut mulai (m)', danger:'Bahaya mulai (m)', drizzle:'Gerimis mulai (mm)', light:'Hujan ringan mulai (mm)', heavy:'Hujan lebat mulai (mm)'}).map(([key,label]) =>
+                  <label className="form-label" key={key}>{label}
+                    <input type="number" min="0" step="any" value={Number.isFinite(draft[key as keyof AlertLimits]) ? draft[key as keyof AlertLimits] : ''}
+                      onChange={e => setDraft({...draft, [key]: e.target.valueAsNumber})}/>
+                  </label>)}
+                {saveError && <p role="alert">{saveError}</p>}
+                <button className="button primary" disabled={currentUser.role.toLowerCase() !== 'administrator'} onClick={async () => {
+                  try {
+                    const res = await fetch(authBase + '/api/alert-limits/' + station.id, {method:'PUT', credentials:'include', headers:{'Content-Type':'application/json'}, body:JSON.stringify(draft)});
+                    if (!res.ok) throw new Error(res.status === 422 ? 'Periksa urutan ambang dan nilai talut (maksimal 15 m).' : 'Gagal menyimpan pengaturan.');
+                    setRules(previous => ({...previous, [station.id]:draft}));
+                    setModal('');
+                    setNotice('Pengaturan notifikasi disimpan.');
+                  } catch (error) {setSaveError(String(error));}
+                }}>Simpan pengaturan</button>
               </>
             ) : modal === 'Peringatan' ? (
               <>
                 {rainAlerts.map(item => {
                   const rain = hourlyRain[item.id];
-                  const condition = rainCondition(rain);
+                  const condition = rainCondition(rain, rules[item.id]);
                   return (
                     <div className="alert-detail" key={`rain-${item.id}`}>
                       <CloudRain aria-hidden="true" />
@@ -1803,33 +1815,26 @@ export default function App() {
               </>
             ) : modal === 'Akun operator' ? (
               <>
-                <button className="button" onClick={() => {
-                  setPasswordError('');
-                  setModal('Ganti password');
-                }}>Ganti password</button>
-                <p>
-                  <b>Nama Pengguna:</b> {currentUser.name}
-                </p>
-                <p>
-                  <b>Peran Sistem:</b> {currentUser.role}
-                </p>
-                <p>
-                  <b>Instansi:</b> {currentUser.agency}
-                </p>
-                <p>
-                  <b>ID Petugas:</b> {currentUser.id}
-                </p>
-                <span className="badge green">
-                  <i /> Sesi Aktif • Terverifikasi
-                </span>
-                <div style={{ marginTop: '20px', borderTop: '1px solid var(--border)', paddingTop: '16px' }}>
-                  <button
-                    className="button"
-                    style={{ width: '100%', color: '#b52d35', borderColor: '#edc9cc' }}
-                    onClick={handleLogout}
-                  >
-                    <LogOut size={16} />
-                    Keluar dari Sistem (Logout)
+                <div className="account-identity">
+                  <span className="avatar account-avatar" aria-hidden="true">{currentUser.initials}</span>
+                  <h3>{currentUser.name}</h3>
+                </div>
+                <dl className="account-details">
+                  <div><dt>Peran</dt><dd>{currentUser.role}</dd></div>
+                  <div><dt>Instansi</dt><dd>{currentUser.agency}</dd></div>
+                  <div><dt>ID petugas</dt><dd>{currentUser.id}</dd></div>
+                </dl>
+                <div className="account-actions">
+                  <button className="button" onClick={() => {
+                    setPasswordError('');
+                    setModal('Ganti password');
+                  }}>
+                    <Lock size={16} aria-hidden="true" />
+                    Ganti kata sandi
+                  </button>
+                  <button className="button account-logout" onClick={handleLogout}>
+                    <LogOut size={16} aria-hidden="true" />
+                    Keluar
                   </button>
                 </div>
               </>
