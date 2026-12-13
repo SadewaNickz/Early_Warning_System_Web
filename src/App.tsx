@@ -52,6 +52,14 @@ import { formatWater, isWaterReading } from './waterData';
 import { type AlertLimits, defaultLimits, rainCondition } from './rainfall';
 import type { WaterReading } from './waterData';
 
+type DeviceState = 'online' | 'offline' | 'unconfigured';
+type DeviceStatus = Record<'sensors' | 'cameras', Partial<Record<string, DeviceState>>>;
+const deviceLabels: Record<DeviceState, string> = {
+  online: 'Online',
+  offline: 'Offline',
+  unconfigured: 'Belum dikonfigurasi',
+};
+
 interface UserProfile {
   name: string;
   role: string;
@@ -246,6 +254,8 @@ function RainGauge({ title, amount, max, detect = false, rule = defaultLimits(4.
   );
 }
 
+const loginWave = 'M0 105 C200 105 260 26 460 26 S860 166 1040 130 Q1120 105 1200 105 C1400 105 1460 26 1660 26 S2060 166 2240 130 Q2320 105 2400 105'
+
 export default function App() {
   // Authentication State
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -285,6 +295,39 @@ export default function App() {
   const cameraDialog = useRef<HTMLDialogElement>(null);
   const [cameraExpanded, setCameraExpanded] = useState(false);
   const mainShellRef = useRef<HTMLDivElement>(null);
+  const [deviceStatus, setDeviceStatus] = useState<DeviceStatus | null>(null);
+  const [deviceStatusFailed, setDeviceStatusFailed] = useState(false);
+
+  useEffect(() => {
+    if (!isAuthenticated || page !== 'Perangkat & jaringan') return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const base = (import.meta.env.VITE_EWS_API_URL || '').replace(/\/+$/, '');
+    setDeviceStatus(null);
+    setDeviceStatusFailed(false);
+
+    async function refreshDevices() {
+      try {
+        const response = await fetch(base + '/api/devices/status', {
+          credentials: 'include',
+          cache: 'no-store',
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]),
+        });
+        if (!response.ok) throw new Error();
+        const status: DeviceStatus = await response.json();
+        if (controller.signal.aborted) return;
+        setDeviceStatus(status);
+        setDeviceStatusFailed(false);
+      } catch {
+        if (controller.signal.aborted) return;
+        setDeviceStatus(null);
+        setDeviceStatusFailed(true);
+      }
+      timer = setTimeout(refreshDevices, 20000);
+    }
+    void refreshDevices();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [isAuthenticated, page]);
 
   useEffect(() => {
     mainShellRef.current?.scrollTo({ top: 0, behavior: 'instant' });
@@ -679,6 +722,23 @@ export default function App() {
   if (!isAuthenticated || !currentUser) {
     return (
       <div className="login-page">
+        <div className="login-water" aria-hidden="true">
+          {['mist', 'tide', 'current'].map(layer => (
+            <svg key={layer} className={layer} viewBox="0 0 2400 400" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id={layer} x2="0" y2="1">
+                  <stop stopColor="currentColor" />
+                  <stop offset="1" stopColor="#087967" />
+                </linearGradient>
+                <path id={`wave-${layer}`} d={loginWave} />
+              </defs>
+              <path fill={`url(#${layer})`} d={loginWave + " V400 H0Z"} />
+              {[0, 7, 16, 28, 44, 65, 92].map(offset => (
+                <use key={offset} href={`#wave-${layer}`} y={offset} fill="none" stroke="white" opacity={0.8 - offset / 130} />
+              ))}
+            </svg>
+          ))}
+        </div>
         <div className="login-card">
           <div className="login-header">
             <div className="login-logo">
@@ -1212,31 +1272,42 @@ export default function App() {
             <section className="panel network-panel">
               <div className="panel-title">
                 <div>
-                  <h2>Alur data & kesehatan perangkat</h2>
-                  <p>Sensor → Gateway → Jaringan → Server → Operator</p>
+                  <h2>Status sensor dan kamera</h2>
+                  <p>Status terbaru di tiap lokasi. Sensor muka air dan hujan dilaporkan bersama oleh gateway.</p>
                 </div>
-                <span className="badge green">
-                  <i />
-                  Sistem aktif
-                </span>
               </div>
-              <div className="network-grid">
-                {[
-                  'Radar water level',
-                  'Tipping bucket',
-                  'IoT Gateway',
-                  'Jaringan seluler',
-                  'Server / endpoint',
-                ].map(item => (
-                  <div key={item}>
-                    <Radio size={25} />
-                    <h3>{item}</h3>
-                    <p>{item === 'Server / endpoint' ? '1 dari 1 online' : `${stations.length} dari ${stations.length} online`}</p>
-                    <span className="badge green">
-                      Terhubung
-                    </span>
-                  </div>
-                ))}
+              <div className="network-grid device-status-grid">
+                {([
+                  { key: 'water', source: 'sensors', title: 'Sensor muka air', Icon: Droplets },
+                  { key: 'rain', source: 'sensors', title: 'Sensor curah hujan (tipping bucket)', Icon: CloudRain },
+                  { key: 'cameras', source: 'cameras', title: 'Kamera CCTV', Icon: Video },
+                ] as const).map(({ key, source, title, Icon }) => {
+                  const isCamera = source === 'cameras';
+                  const statuses = deviceStatus?.[source];
+                  const online = baseStations.filter(site => statuses?.[site.id] === 'online').length;
+                  return (
+                    <div key={key}>
+                      <Icon size={24} aria-hidden="true" />
+                      <h3>{title}</h3>
+                      <p role="status">{statuses ? `${online} dari ${baseStations.length} ${isCamera ? 'kamera online' : 'lokasi mengirim data'}`
+                        : deviceStatusFailed ? 'Status tidak tersedia' : 'Memeriksa status…'}</p>
+                      <ul>
+                        {baseStations.map(site => {
+                          const status = statuses?.[site.id];
+                          return (
+                            <li key={site.id}>
+                              <span>{site.name}</span>
+                              <span className={`badge ${status === 'online' ? 'green' : 'gray'}`}>
+                                {status ? isCamera ? deviceLabels[status]
+                                  : status === 'online' ? 'Data masuk' : 'Belum ada data terbaru' : '—'}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  );
+                })}
               </div>
             </section>
           )}

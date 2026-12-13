@@ -1401,6 +1401,31 @@ footer > span:first-child {
   color: var(--muted);
   margin-bottom: 12px;
 }
+.network-grid.device-status-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.device-status-grid ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.device-status-grid li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  color: #1f332d;
+  font-size: 14px;
+}
+@media (max-width: 1000px) {
+  .network-grid.device-status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+  .network-grid.device-status-grid { grid-template-columns: minmax(0, 1fr); }
+}
 .search-input {
   display: flex;
   align-items: center;
@@ -1426,12 +1451,49 @@ footer > span:first-child {
 
 /* ── Login ── */
 .login-page {
+  position: relative;
+  isolation: isolate;
   min-height: 100vh;
+  min-height: 100svh;
   display: flex;
   justify-content: center;
   align-items: center;
-  background: #f4f6f5;
+  background: radial-gradient(ellipse at 50% 25%, #fff, #eefaf7 55%, #cbeeea);
   padding: 24px 16px;
+}
+.login-water {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+.login-water svg {
+  position: absolute;
+  bottom: 0;
+  width: 200%;
+  height: 58%;
+  color: #9bdfdb;
+  opacity: .38;
+  animation: river-flow 42s linear infinite;
+}
+.login-water .tide {
+  height: 46%;
+  color: #52c9be;
+  opacity: .45;
+  animation: river-flow 32s linear -15s infinite reverse;
+}
+.login-water .current {
+  height: 34%;
+  color: #15aa98;
+  opacity: .64;
+  animation: river-flow 24s linear -7s infinite;
+}
+@keyframes river-flow {
+  to { transform: translateX(-50%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .login-page .login-water svg { animation-play-state: paused; }
 }
 .login-card {
   width: 100%;
@@ -1439,8 +1501,8 @@ footer > span:first-child {
   background: #fff;
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 40px 36px 32px;
-  box-shadow: 0 4px 20px rgba(0,0,0,.05);
+  padding: clamp(24px, 5vh, 40px) clamp(18px, 6vw, 36px) 32px;
+  box-shadow: 0 16px 48px rgba(8, 83, 72, .12), 0 3px 10px rgba(8, 83, 72, .04);
 }
 .login-header {
   text-align: center;
@@ -1460,7 +1522,7 @@ footer > span:first-child {
 }
 .login-logo h1 {
   font-family: 'Manrope', sans-serif;
-  font-size: 26px;
+  font-size: clamp(21px, 6.5vw, 26px);
   font-weight: 800;
   color: #1a332a;
   letter-spacing: -0.6px;
