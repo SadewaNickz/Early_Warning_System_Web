@@ -56,6 +56,26 @@ export default function AdminUsers({ base }: { base: string }) {
     } catch { setMessage('Reset gagal dikonfirmasi. Periksa koneksi dan sesi administrator.'); }
     finally { setSaving(false); }
   }
+
+  async function deleteUser(user: Profile) {
+    if (!window.confirm(`Hapus akun ${user.name} (${user.id})? Pengguna ini akan keluar dari semua perangkat.`)) return;
+    setSaving(true);
+    setMessage('');
+    try {
+      const response = await fetch(url, { method: 'DELETE', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: user.id }) });
+      if (!response.ok) {
+        const error = await response.json().catch(() => null);
+        throw new Error(typeof error?.detail === 'string' ? error.detail : 'Akun belum bisa dihapus.');
+      }
+      setUsers(previous => previous.filter(item => item.id !== user.id));
+      setReset(previous => previous?.id === user.id ? null : previous);
+      setMessage(`Akun ${user.name} berhasil dihapus.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Akun belum bisa dihapus.');
+    } finally { setSaving(false); }
+  }
+
   return <>
     <h3>Pengguna terdaftar</h3>
     <ul className="registered-users">{users.map(user => (
@@ -63,8 +83,12 @@ export default function AdminUsers({ base }: { base: string }) {
         <strong>{user.name}</strong>
         <span>Username: <b>{user.id}</b></span>
         <span>{user.role} · {user.agency}</span>
-        {user.role.toLowerCase() !== 'administrator' &&
-          <button className="button" disabled={saving} onClick={() => resetPassword(user.id)}>Reset password</button>}
+        {user.role.toLowerCase() !== 'administrator' && (
+          <div className="registered-user-actions">
+            <button className="button" disabled={saving} onClick={() => resetPassword(user.id)}>Reset password</button>
+            <button className="button delete-user-button" disabled={saving} onClick={() => deleteUser(user)}>Hapus pengguna</button>
+          </div>
+        )}
         {reset?.id === user.id && <div role="status">
           <p>Password baru untuk {user.id}</p><code>{reset.password}</code>
           <p>Salin dan kirim secara pribadi ke pemilik akun.</p>

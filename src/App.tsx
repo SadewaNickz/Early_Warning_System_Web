@@ -40,7 +40,6 @@ import {
   Bar,
   CartesianGrid,
   ComposedChart,
-  Legend,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -54,6 +53,14 @@ import type { WaterReading } from './waterData';
 
 type DeviceState = 'online' | 'offline' | 'unconfigured';
 type DeviceStatus = Record<'sensors' | 'cameras', Partial<Record<string, DeviceState>>>;
+type StationNotice = { name: string; conditions: string[] };
+type DailyRainReport = {
+  node_id: string;
+  name: string;
+  today_rainfall_mm: number;
+  today_rain_from_wib?: string | null;
+  today_rain_to_wib?: string | null;
+};
 const deviceLabels: Record<DeviceState, string> = {
   online: 'Online',
   offline: 'Offline',
@@ -69,9 +76,9 @@ interface UserProfile {
 }
 
 const baseStations = [
-  { id: 'ST-BUGANGAN', name: 'Sungai Bugangan', area: 'ST-BUGANGAN', height: 2.35, rain: 12, limit: 4.5, status: 'Aman', online: true },
-  { id: 'ST-TRIMULYO', name: 'Sungai Trimulyo', area: 'ST-TRIMULYO', height: 3.82, rain: 28, limit: 4.5, status: 'Mendekati batas', online: true },
-  { id: 'ST-AHMAD-DAHLAN', name: 'Sungai Ahmad Dahlan', area: 'ST-AHMAD-DAHLAN', height: 1.85, rain: 8, limit: 4, status: 'Aman', online: true },
+  { id: 'ST-BUGANGAN', name: 'Sungai Banger', area: 'ST-BUGANGAN', height: 2.35, rain: 12, limit: 4.5, status: 'Aman', online: true },
+  { id: 'ST-TRIMULYO', name: 'Rumah Pompa Trimulyo', area: 'ST-TRIMULYO', height: 3.82, rain: 28, limit: 4.5, status: 'Mendekati batas', online: true },
+  { id: 'ST-AHMAD-DAHLAN', name: 'Saluran Jalan Ahmad Dahlan', area: 'ST-AHMAD-DAHLAN', height: 1.85, rain: 8, limit: 4, status: 'Aman', online: true },
 ];
 
 const nav = [
@@ -87,7 +94,7 @@ const baseHistoricalLogs = [
     id: 'LOG-8891',
     time: '05 Okt 2026, 10:00 WIB',
     stationIndex: 1,
-    stationName: 'Sungai Trimulyo',
+    stationName: 'Rumah Pompa Trimulyo',
     area: 'ST-TRIMULYO',
     height: 3.82,
     delta: '+0,12 m',
@@ -102,7 +109,7 @@ const baseHistoricalLogs = [
     id: 'LOG-8890',
     time: '05 Okt 2026, 09:00 WIB',
     stationIndex: 1,
-    stationName: 'Sungai Trimulyo',
+    stationName: 'Rumah Pompa Trimulyo',
     area: 'ST-TRIMULYO',
     height: 3.70,
     delta: '+0,15 m',
@@ -117,7 +124,7 @@ const baseHistoricalLogs = [
     id: 'LOG-8889',
     time: '05 Okt 2026, 08:30 WIB',
     stationIndex: 0,
-    stationName: 'Sungai Bugangan',
+    stationName: 'Sungai Banger',
     area: 'ST-BUGANGAN',
     height: 2.35,
     delta: '+0,05 m',
@@ -132,7 +139,7 @@ const baseHistoricalLogs = [
     id: 'LOG-8887',
     time: '05 Okt 2026, 07:00 WIB',
     stationIndex: 2,
-    stationName: 'Sungai Ahmad Dahlan',
+    stationName: 'Saluran Jalan Ahmad Dahlan',
     area: 'ST-AHMAD-DAHLAN',
     height: 1.85,
     delta: '+0,02 m',
@@ -147,7 +154,7 @@ const baseHistoricalLogs = [
     id: 'LOG-8884',
     time: '05 Okt 2026, 04:00 WIB',
     stationIndex: 1,
-    stationName: 'Sungai Trimulyo',
+    stationName: 'Rumah Pompa Trimulyo',
     area: 'ST-TRIMULYO',
     height: 3.55,
     delta: '+0,20 m',
@@ -162,7 +169,7 @@ const baseHistoricalLogs = [
     id: 'LOG-8883',
     time: '05 Okt 2026, 03:00 WIB',
     stationIndex: 0,
-    stationName: 'Sungai Bugangan',
+    stationName: 'Sungai Banger',
     area: 'ST-BUGANGAN',
     height: 2.30,
     delta: '+0,08 m',
@@ -177,7 +184,7 @@ const baseHistoricalLogs = [
     id: 'LOG-8881',
     time: '04 Okt 2026, 23:00 WIB',
     stationIndex: 1,
-    stationName: 'Sungai Trimulyo',
+    stationName: 'Rumah Pompa Trimulyo',
     area: 'ST-TRIMULYO',
     height: 3.35,
     delta: '+0,10 m',
@@ -192,7 +199,7 @@ const baseHistoricalLogs = [
     id: 'LOG-8880',
     time: '04 Okt 2026, 20:00 WIB',
     stationIndex: 2,
-    stationName: 'Sungai Ahmad Dahlan',
+    stationName: 'Saluran Jalan Ahmad Dahlan',
     area: 'ST-AHMAD-DAHLAN',
     height: 1.83,
     delta: '-0,05 m',
@@ -274,7 +281,7 @@ export default function App() {
   const [filter, setFilter] = useState('Semua status');
   const [search, setSearch] = useState('');
   const [modal, setModal] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<string | StationNotice[]>('');
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(''), 2000);
@@ -348,7 +355,7 @@ export default function App() {
     const mode = import.meta.env.VITE_EWS_MODE || 'SIMULATION';
     async function refresh() {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
-      const newAlerts: string[] = [];
+      const newAlerts = new Map<string, string[]>();
       let latestRules: Record<string, AlertLimits> = {};
       try {
         const settings = await fetch(base + '/api/alert-limits', { credentials: 'include', signal });
@@ -367,7 +374,7 @@ export default function App() {
           setDailyRain(result.totals as Record<string, number>);
           const readings: Partial<Record<string, number>> = {};
 
-          for (const { id, name } of baseStations) {
+          for (const { id } of baseStations) {
             const amount = result.last_hour?.[id];
             if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) continue;
             readings[id] = amount;
@@ -376,7 +383,7 @@ export default function App() {
               rainAlertActive.current.delete(id);
             } else if (rainAlertActive.current.get(id) !== label) {
               rainAlertActive.current.set(id, label);
-              newAlerts.push(`${name}: ${label}`);
+              newAlerts.set(id, [label]);
             }
           }
           setHourlyRain(readings);
@@ -403,16 +410,23 @@ export default function App() {
       );
 
       if (!controller.signal.aborted) {
-        for (const [i, result] of waterResults.entries()) {
+        for (const result of waterResults) {
           if (result.status !== 'fulfilled') continue;
           const [id, row] = result.value;
           const rule = latestRules[id];
           if (!rule || Date.now() - Date.parse(row.timestamp) > 15000) continue;
-          const label = row.water_level >= rule.danger ? 'Bahaya' : row.water_level >= rule.warning ? 'Air mendekati talut' : '';
-          if (label && waterAlertActive.current.get(id) !== label) newAlerts.push(baseStations[i].name + ': ' + label);
+          const label = row.water_level >= rule.danger ? 'Bahaya' : row.water_level >= rule.warning ? 'Mendekati batas' : '';
+          if (label && waterAlertActive.current.get(id) !== label) {
+            newAlerts.set(id, [label, ...(newAlerts.get(id) ?? [])]);
+          }
           waterAlertActive.current.set(id, label);
         }
-        if (newAlerts.length) setNotice(newAlerts.join(' ? '));
+        if (newAlerts.size) {
+          setNotice(baseStations.flatMap(({ id, name }) => {
+            const conditions = newAlerts.get(id);
+            return conditions ? [{ name, conditions }] : [];
+          }));
+        }
         setWaterNow(Date.now());
         setWaterConnected(Object.fromEntries(waterResults.map((result, index) =>
           [baseStations[index].id, result.status === 'fulfilled'])));
@@ -459,7 +473,6 @@ export default function App() {
   const warningCount = stations.filter((item) => item.status === 'Mendekati batas').length;
   const rainAlerts = stations.filter(item => (hourlyRain[item.id] ?? 0) >= (rules[item.id] ?? defaultLimits(item.limit)).light);
   const rainGaugeMax = Math.ceil(Math.max(20, ...stations.map(item => hourlyRain[item.id] ?? 0)) / 10) * 10;
-  const dailyRainGaugeMax = Math.ceil(Math.max(100, ...stations.map(item => item.rainToday ?? 0)) / 100) * 100;
   const alerts = stations
     .filter((item) => item.status === 'Bahaya' || item.status === 'Mendekati batas')
     .sort((first, second) => Number(second.status === 'Bahaya') - Number(first.status === 'Bahaya'));
@@ -693,14 +706,16 @@ export default function App() {
   const activeReportStation = reportStation === 'all' ? stations[1] : stations[Number(reportStation)];
   const activeReportLimit = rules[activeReportStation.id]?.talut ?? activeReportStation.limit;
 
-  const reportChartData = Array.isArray(reportData?.hourly_series) && reportData.hourly_series.length > 0
+  const reportChartData: { time: string; water: number; rain: number }[] =
+    Array.isArray(reportData?.hourly_series) && reportData.hourly_series.length > 0
     ? reportData.hourly_series.map((pt: any) => ({
         time: pt.label,
         water: Number(pt.avg_water_level ?? 0),
         rain: Number(pt.rainfall_mm ?? 0),
-        threshold: activeReportLimit,
       }))
-    : [{ time: '—', water: 0, rain: 0, threshold: activeReportLimit }];
+    : [{ time: '—', water: 0, rain: 0 }];
+  const reportWaterStep = Math.ceil(Math.max(6, activeReportLimit, ...reportChartData.map(point => point.water)) / 6) * 1.5;
+  const reportRainStep = Math.ceil(Math.max(30, ...reportChartData.map(point => point.rain)) / 30) * 10;
 
   const reportMaxWater = reportData?.kpis ? Number(reportData.kpis.peak_water_level ?? 0) : 0;
   const reportMaxRain = reportData?.kpis ? Number(reportData.kpis.max_sample_rainfall_mm ?? 0) : 0;
@@ -747,7 +762,7 @@ export default function App() {
               </span>
               <h1>GITA CANTIK</h1>
             </div>
-            <p className="login-subtitle">Digitalisasi Peringatan Dini dan Permukaan Air</p>
+            <p className="login-subtitle">Digitalisasi Peringatan Dini Cuaca dan Tinggi Muka Air Sungai</p>
           </div>
 
           <form className="login-form" onSubmit={handleLoginSubmit}>
@@ -789,7 +804,7 @@ export default function App() {
               </div>
             </div>
 
-            {loginError && <p className="login-error">{loginError}</p>}
+            {loginError && <p className="login-error" role="alert">{loginError}</p>}
 
             <button type="submit" className="login-btn-submit" disabled={loggingIn}>{loggingIn ? 'Memeriksa akun...' : 'Masuk'}</button>
           </form>
@@ -800,10 +815,10 @@ export default function App() {
           </div>
         </div>
 
-        {notice && (
+        {typeof notice === 'string' && notice && (
           <div className="toast" role="status">
             <Check size={17} />
-            {notice}
+            <span className="toast-message">{notice}</span>
             <button aria-label="Tutup" onClick={() => setNotice('')}>
               <X size={16} />
             </button>
@@ -952,7 +967,7 @@ export default function App() {
         <main className={page === 'CCTV sungai' ? 'cctv-page' : undefined}>
           <div className="page-heading">
             <div>
-              <div className="eyebrow">Digitalisasi Peringatan Dini dan Permukaan Air</div>
+              <div className="eyebrow">Digitalisasi Peringatan Dini Cuaca dan Tinggi Muka Air Sungai</div>
               <h1>{page === 'Ringkasan' ? 'Ringkasan pemantauan' : page === 'Riwayat & laporan' ? 'Riwayat & laporan berkala' : page}</h1>
               <p>
                 {page === 'Riwayat & laporan'
@@ -993,19 +1008,16 @@ export default function App() {
 
           {page !== 'Riwayat & laporan' && alertStation && (
             <div className={`warning-banner ${dangerCount ? 'danger-banner' : ''}`}>
-              <span className="warning-symbol">!</span>
-              <div>
+              <span className="warning-symbol" aria-hidden="true">!</span>
+              <div className="warning-copy">
                 <b>
                   {dangerCount
-                    ? `Bahaya: ${dangerCount} lokasi melebihi batas talut`
-                    : `${warningCount} lokasi mendekati batas limpasan`}
+                    ? `Bahaya di ${dangerCount} lokasi`
+                    : `${warningCount} lokasi mendekati batas`}
                 </b>
                 <p>
-                  {alertStation.name} berada pada ketinggian {alertStation.height.toFixed(2)} m, dengan
-                  batas talut {alertStation.limit.toFixed(2)} m.{' '}
-                  {dangerCount
-                    ? 'Segera lakukan tindak lanjut sesuai prosedur tanggap darurat.'
-                    : 'Tingkatkan pemantauan di lokasi ini.'}
+                  <span className="warning-station">{alertStation.name}</span>
+                  <span>Tinggi air {formatWater(alertStation.height)} m · Batas {formatWater(alertStation.limit)} m</span>
                 </p>
               </div>
               <button
@@ -1218,8 +1230,7 @@ export default function App() {
                 </div>
 
                 <div className="rain-gauges">
-                  <RainGauge title="Total curah hujan hari ini" amount={station.rainToday} max={dailyRainGaugeMax} />
-                  <RainGauge title="Deteksi hujan (1 jam terakhir)" amount={hourlyRain[station.id]} max={Math.max(rainGaugeMax, rules[station.id]?.heavy ?? 10)} rule={rules[station.id]} detect />
+                  <RainGauge title="Curah hujan saat ini (1 jam terakhir)" amount={hourlyRain[station.id]} max={Math.max(rainGaugeMax, rules[station.id]?.heavy ?? 10)} rule={rules[station.id]} detect />
                 </div>
               </article>
 
@@ -1229,7 +1240,7 @@ export default function App() {
                 <small>{station.id}</small>
                 <div className="detail-stats">
                   <div><Droplets /><b>{formatWater(station.height)} m</b><span>Tinggi muka air</span></div>
-                  <div><CloudRain /><b>{station.rainToday?.toLocaleString('id-ID') ?? '?'} mm</b><span>Hujan hari ini</span></div>
+                  <div><CloudRain /><b>{hourlyRain[station.id]?.toLocaleString('id-ID') ?? '—'} mm</b><span>Hujan 1 jam terakhir</span></div>
                 </div>
                 <p>Batas talut <b>{formatWater(threshold)} m</b> ? Status <b>{station.status}</b></p>
                 <div className="station-preview">
@@ -1431,13 +1442,37 @@ export default function App() {
                 </div>
               </div>
 
+              {Array.isArray(reportData?.stations) && reportData.stations.length > 0 && (
+                <article className="panel">
+                  <div className="panel-title">
+                    <div>
+                      <h2>Total curah hujan hari ini</h2>
+                      <p>Jumlah hujan sejak awal hari. Waktu pembacaan ditampilkan dalam WIB.</p>
+                    </div>
+                  </div>
+                  <ul className="report-daily-rain">
+                    {reportData.stations.map((item: DailyRainReport) => (
+                      <li key={item.node_id}>
+                        <strong>{baseStations.find(site => site.id === item.node_id)?.name ?? item.name}</strong>
+                        {item.today_rain_from_wib && item.today_rain_to_wib ? (
+                          <>
+                            <b>{item.today_rainfall_mm.toLocaleString('id-ID')} mm</b>
+                            <span>Pembacaan pukul {item.today_rain_from_wib}–{item.today_rain_to_wib} WIB</span>
+                          </>
+                        ) : <span>Jam pembacaan belum tersedia.</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </article>
+              )}
+
               {/* 3. Dual-Axis Historical Chart: Muka Air & Curah Hujan */}
               <article className="panel report-chart-panel">
                 <div className="panel-title">
                   <div>
-                    <h2>Korelasi Fluktuasi Muka Air vs Curah Hujan (Tipping Bucket)</h2>
+                    <h2>Tinggi muka air dan curah hujan</h2>
                     <p>
-                      Dinamika kenaikan tinggi muka air sungai terhadap intensitas hujan per jam ({reportStation === 'all' ? 'Sungai Trimulyo' : activeReportStation.name})
+                      Data per jam untuk {reportStation === 'all' ? 'semua lokasi' : activeReportStation.name}
                     </p>
                   </div>
                   <span className="badge green">
@@ -1446,15 +1481,20 @@ export default function App() {
                 </div>
 
                 <div className="report-chart-container">
+                  <div className="report-chart-legend">
+                    <span><i className="report-chart-water" />Tinggi muka air</span>
+                    <span><i className="report-chart-rain" />Curah hujan</span>
+                    <span><i className="report-chart-limit" />Batas talut {activeReportLimit.toFixed(2)} m</span>
+                  </div>
                   <ResponsiveContainer width="100%" height={260}>
-                    <ComposedChart data={reportChartData} margin={{ top: 15, right: 20, left: -20, bottom: 5 }}>
+                    <ComposedChart data={reportChartData} margin={{ top: 12, right: 4, left: 0, bottom: 5 }}>
                       <defs>
                         <linearGradient id="reportWaterFill" x1="0" y1="0" x2="0" y2="1">
                           <stop offset="0%" stopColor="#13987a" stopOpacity={0.25} />
                           <stop offset="100%" stopColor="#13987a" stopOpacity={0.02} />
                         </linearGradient>
                       </defs>
-                      <CartesianGrid strokeDasharray="3 4" vertical={false} stroke="#e7ece9" />
+                      <CartesianGrid yAxisId="left" strokeDasharray="3 4" vertical={false} stroke="#e7ece9" />
                       <XAxis
                         dataKey="time"
                         tickLine={false}
@@ -1463,8 +1503,10 @@ export default function App() {
                       />
                       <YAxis
                         yAxisId="left"
-                        domain={[0, 6]}
-                        ticks={[0, 1.5, 3.0, 4.5, 6.0]}
+                        width={48}
+                        domain={[0, reportWaterStep * 4]}
+                        ticks={[0, 1, 2, 3, 4].map(step => step * reportWaterStep)}
+                        interval={0}
                         tickFormatter={(v) => `${v.toFixed(1)} m`}
                         tickLine={false}
                         axisLine={false}
@@ -1473,8 +1515,10 @@ export default function App() {
                       <YAxis
                         yAxisId="right"
                         orientation="right"
-                        domain={[0, 30]}
-                        ticks={[0, 10, 20, 30]}
+                        width={60}
+                        domain={[0, reportRainStep * 3]}
+                        ticks={[0, 1, 2, 3].map(step => step * reportRainStep)}
+                        interval={0}
                         tickFormatter={(v) => `${v} mm`}
                         tickLine={false}
                         axisLine={false}
@@ -1482,28 +1526,16 @@ export default function App() {
                       />
                       <Tooltip
                         formatter={(val: any, name: any) => [
-                          name === 'Tinggi muka air' ? `${Number(val).toFixed(2)} m` : `${Number(val).toFixed(1)} mm/jam`,
+                          name === 'Tinggi muka air' ? `${Number(val).toFixed(2)} m` : `${Number(val).toFixed(1)} mm`,
                           name,
                         ]}
                         contentStyle={{ borderRadius: 8, fontSize: 12 }}
-                      />
-                      <Legend
-                        verticalAlign="top"
-                        height={36}
-                        iconType="circle"
-                        wrapperStyle={{ fontSize: 11, paddingBottom: 10 }}
                       />
                       <ReferenceLine
                         yAxisId="left"
                         y={activeReportLimit}
                         stroke="#d89b35"
                         strokeDasharray="5 5"
-                        label={{
-                          value: `Batas Talut ${activeReportLimit.toFixed(2)} m`,
-                          position: 'insideTopRight',
-                          fill: '#a97724',
-                          fontSize: 10,
-                        }}
                       />
                       <Area
                         yAxisId="left"
@@ -1517,7 +1549,7 @@ export default function App() {
                       <Bar
                         yAxisId="right"
                         dataKey="rain"
-                        name="Curah hujan (tipping bucket)"
+                        name="Curah hujan"
                         fill="#60a5fa"
                         radius={[3, 3, 0, 0]}
                         maxBarSize={28}
@@ -1772,9 +1804,20 @@ export default function App() {
       </nav>
 
       {notice && (
-        <div className="toast" role="status">
-          <Check size={17} />
-          {notice}
+        <div className={`toast${Array.isArray(notice) ? ' toast-alerts' : ''}`} role="status">
+          {Array.isArray(notice) ? <Bell size={17} aria-hidden="true" /> : <Check size={17} aria-hidden="true" />}
+          <div className="toast-message">
+            {Array.isArray(notice) ? (
+              <>
+                <strong>Peringatan sungai</strong>
+                <ul>
+                  {notice.map(({ name, conditions }) => (
+                    <li key={name}><span>{name.replace(/^Sungai /, '')}</span><span>{conditions.join(' · ')}</span></li>
+                  ))}
+                </ul>
+              </>
+            ) : notice}
+          </div>
           <button aria-label="Tutup pemberitahuan" onClick={() => setNotice('')}>
             <X size={16} />
           </button>
@@ -1843,9 +1886,7 @@ export default function App() {
                         <h3>{item.name}</h3>
                         <span className={`badge ${statusColor(item.status)}`}>{item.status}</span>
                         <p>
-                          Muka air {formatWater(item.height)} m{' '}
-                          {item.status === 'Bahaya' ? 'melebihi' : 'mendekati'} batas talut{' '}
-                          {item.limit.toFixed(2)} m. Hujan hari ini {item.rainToday ?? '\u2014'} mm/hari.
+                          Tinggi air {formatWater(item.height)} m. Batas talut {item.limit.toFixed(2)} m.
                         </p>
                         <span>Data simulasi</span>
                         <button
@@ -1855,7 +1896,7 @@ export default function App() {
                             setModal('Detail lokasi');
                           }}
                         >
-                          Pantau lokasi <ArrowRight size={16} />
+                          Lihat lokasi <ArrowRight size={16} />
                         </button>
                       </div>
                     </div>
@@ -1929,8 +1970,8 @@ export default function App() {
                   </div>
                   <div>
                     <CloudRain />
-                    <b>{station.rainToday ?? '\u2014'} mm</b>
-                    <span>Hujan hari ini</span>
+                    <b>{hourlyRain[station.id]?.toLocaleString('id-ID') ?? '—'} mm</b>
+                    <span>Hujan 1 jam terakhir</span>
                   </div>
                 </div>
                 <p>

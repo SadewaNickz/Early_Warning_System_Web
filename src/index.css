@@ -487,6 +487,10 @@ h1 {
   margin-top: 5px;
   line-height: 1.5;
 }
+.warning-station {
+  display: block;
+  font-weight: 650;
+}
 .warning-banner button {
   margin-left: auto;
   display: flex;
@@ -496,6 +500,28 @@ h1 {
   font-weight: 700;
   color: #7e5614;
   white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .warning-banner {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 2px 12px;
+    padding: 14px 14px 8px;
+  }
+  .warning-symbol {
+    width: 28px;
+    height: 28px;
+  }
+  .warning-copy {
+    padding-top: 3px;
+  }
+  .warning-banner button {
+    grid-column: 2;
+    justify-self: start;
+    margin-left: 0;
+    min-height: 44px;
+  }
 }
 
 /* ── Stats Grid ── */
@@ -773,10 +799,30 @@ select {
 
 .rain-gauges {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
   border-top: 1px solid var(--border);
   padding: 20px 24px;
+}
+.report-daily-rain {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+  gap: 12px;
+  padding: 0 20px 18px;
+  margin: 0;
+  list-style: none;
+}
+.report-daily-rain li {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+}
+.report-daily-rain span {
+  font-size: 12px;
+  color: #526660;
 }
 .rain-gauge {
   display: flex;
@@ -1137,6 +1183,30 @@ footer > span:first-child {
 }
 .toast button {
   margin-left: 15px;
+  flex-shrink: 0;
+}
+.toast-message {
+  min-width: 0;
+}
+.toast-alerts {
+  align-items: flex-start;
+}
+.toast-alerts ul {
+  display: grid;
+  gap: 3px;
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+.toast-alerts li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  font-size: 12px;
+}
+.toast-alerts li span:last-child {
+  color: #d5eee5;
+  font-weight: 500;
 }
 @media screen and (max-width: 760px) {
   .toast {
@@ -1146,9 +1216,12 @@ footer > span:first-child {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 8px;
-    padding: 8px 12px;
+    padding: 10px 10px 10px 12px;
     line-height: 1.4;
     overflow-wrap: anywhere;
+  }
+  .toast-alerts > svg {
+    margin-top: 2px;
   }
   .toast button {
     margin: 0;
@@ -1752,7 +1825,36 @@ footer > span:first-child {
   padding-bottom: 12px;
 }
 .report-chart-container {
-  padding: 10px 18px 10px 8px;
+  padding: 10px 12px;
+}
+.report-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 16px;
+  padding: 0 4px 6px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.report-chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.report-chart-legend i {
+  width: 14px;
+  flex: 0 0 14px;
+}
+.report-chart-water {
+  border-top: 2px solid #138568;
+}
+.report-chart-rain {
+  height: 8px;
+  border-radius: 2px;
+  background: #60a5fa;
+}
+.report-chart-limit {
+  border-top: 1px dashed #d89b35;
 }
 
 /* Report Table Panel */
@@ -2119,6 +2221,8 @@ footer > span:first-child {
 .admin-user-form label:has(input[type=checkbox]) { display: flex; align-items: center; gap: 8px; }
 .registered-users { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 8px; }
 .registered-users li { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+.registered-user-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.registered-user-actions .delete-user-button { color: #a72630; border-color: #edc9cc; }
 
 @media screen and (max-width: 760px) {
   .topbar > div:first-child { min-width: 0; }
